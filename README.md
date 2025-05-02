@@ -2,6 +2,7 @@
 Python implementation of TR2004 (Van Rijn, 2007) sediment transport model. Basis for the model was the original Fortran code by Leo van Rijn.
 
 List of differences between original and this implementation:
+
   -Added option for different fall velocity formulation (Soulsby, 1997)  
   -Added option for different Shield's curve (Soulsby, 1997)  
   -Improved numerical scheme for vertical concentration profile  
