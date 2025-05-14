@@ -14,16 +14,16 @@ Applicability to transport of very fine sediment transport is therefore limited.
 The model presented here is in many ways similar to the Fortran TR2004 model. Some variables have been renamed, mainly to improve clarity both for myself and potential users.
 
 Features from TR2004 that are NOT included in the current version of this model:
-    -Bed slope effects
-    -More than one sediment fraction
+- Bed slope effects
+- More than one sediment fraction
   
 Features added:
-  -Added option for different fall velocity formulation (Soulsby, 1997)  
-  -Added option for different Shield's curve (Soulsby, 1997)  
-  -Improved numerical scheme for vertical concentration profile using a predictor-corrector scheme 
-  -More robust wave number computation. Original model failed if waves could not propagate against the current.  
-  -Added option to input either depth-averaged velocity or velocity profiles (such as from ADCP data)  
-  -Added option to compute simplified undertow inside the model. This only accounts for breaker dissipation, roller is not included as the model is 1DV.
+  - Added option for different fall velocity formulation (Soulsby, 1997)  
+  - Added option for different Shield's curve (Soulsby, 1997)  
+  - Improved numerical scheme for vertical concentration profile using a predictor-corrector scheme 
+  - More robust wave number computation. Original model failed if waves could not propagate against the current.  
+  - Added option to input either depth-averaged velocity or velocity profiles (such as from ADCP data)  
+  - Added option to compute simplified undertow inside the model. This only accounts for breaker dissipation, roller is not included as the model is 1DV.
 
 An important difference between the present package and the Fortran code is the handling of velocity vectors.
 The Fortran program works in the frame of reference of the main current, with the directionality of waves and transport always relative to the current.
@@ -35,9 +35,9 @@ This applies to all velocity variables (depth-averaged, at edge of boundary laye
 An attempt has been made to relate equations to their respective literature sources.
 
 There are three main sources:
-	- Van Rijn, L. C. (2007). Unified view of sediment transport by currents and waves. I: Initiation of motion, bed roughness, and bed-load transport. Journal of Hydraulic engineering, 133(6), 649-667.
-	- Van Rijn, L. C. (2007). Unified view of sediment transport by currents and waves. II: Suspended transport. Journal of hydraulic Engineering, 133(6), 668-689.
-	- Van Rijn, L. C. (1993). Principles of sediment transport in rivers, estuaries and coastal seas.
+- Van Rijn, L. C. (2007). Unified view of sediment transport by currents and waves. I: Initiation of motion, bed roughness, and bed-load transport. Journal of Hydraulic engineering, 133(6), 649-667.
+- Van Rijn, L. C. (2007). Unified view of sediment transport by currents and waves. II: Suspended transport. Journal of hydraulic Engineering, 133(6), 668-689.
+- Van Rijn, L. C. (1993). Principles of sediment transport in rivers, estuaries and coastal seas.
 
 Some equations are only given in the 1993 book, which is not freely available online. Other equations are not present in any of these sources, or are formulated differently.
 
