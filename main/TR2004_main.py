@@ -953,7 +953,9 @@ def TR2004(**kwargs):
              
             # Predictor step using ES_eff
             dcdz_pred = K * c_profile[:,i-1] / ES_eff
-            c_pred = c_profile[:,i-1] + dcdz_pred *  dz[:,i-1] 
+            c_pred = c_profile[:,i-1] + dcdz_pred * dz[:,i-1]
+            
+            c_pred = np.maximum(c_pred, 0) # Ensure non-negative values, this essential for numerical stability
 
             # Corrector step: trapezoidal average of right hand side of equation
             dcdz = K * (c_profile[:,i-1] / ES[:,i-1]  +  c_pred / ES[:,i]) / 2 
