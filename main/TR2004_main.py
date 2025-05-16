@@ -1141,28 +1141,23 @@ def TR2004(**kwargs):
             # Intra-wave velocity vector
             utvec = np.sqrt(uxt**2 + uyt**2)
             
-            # Bedslope            
+            # Bedslope along (s) and normal (n) to the current direction        
             BSLS=(tanbx[it]*uxt / abs(utvec)) + (tanby[it]*uyt/abs(utvec))
             BSLN=(tanbx[it]*uyt / abs(utvec)) + (tanby[it]*uxt/abs(utvec))
             fsl1 = 1./(1. - BSLS/tanif)
+            # Fortran comments:
             # fsl1=Bagnold factor; can be better applied after time-averaging of bed load (see below fsl3)
             # BSLS and BSLN are positive for downsloping beds
+            # BSLS is the tangens of the slope in direction of velocity vecor (s-direction)
             # fsl1=1./(1.+bsls/tanif)if BSLS is defined to be negative for downsloping bed
             angleB = np.arctan(BSLS)
             angleG = np.arctan(BSLN)
             angleP = np.arctan(tanif) 
             fsl2 = (1-angleB/angleP)**0.75*(1-angleG/angleP)**0.37
-            # fsl2 = np.sin(np.arcatan(tanif) + np.arctan(BSLS))/ np.sin(np.arcatan(tanif)) # Alternative line in fortran
-            # BSLS is the tangens of the slope in direction of velocity vecor (s-direction)
+            # fsl2 = np.sin(np.arcatan(tanif) + np.arctan(BSLS))/ np.sin(np.arcatan(tanif)) # Alternative line in fortran            
             
-            print(taucr.shape)
-            print(taucr[it].shape)
-            print(fsl2.shape)
-            print(fsl2)
-            print(fsl1)
-            
-            # Effect of bedslope on critical shear stress
-            taucr[it] = taucr[it] * fsl2
+            # Effect of bedslope on critical shear stress -> currently unused
+            # taucr[it] = taucr[it] * fsl2
             
             # bedload transport with fcw method01                        
             tau1t = 0.5 * rhow[it] * fcw1[it] * utvec**2            
@@ -1178,7 +1173,7 @@ def TR2004(**kwargs):
             TT[TT < 0.0001] = 0.0001
             uster1t = np.sqrt(tau1t / rhow[it])
             
-            sbt = 0.5 * fsilt * (1. - pclay) * fsl1 * D50 * rhos * uster1t * TT**1 / (Dstar[it])**0.3
+            sbt = 0.5 * fsilt * (1. - pclay) * D50 * rhos * uster1t * TT**1 / (Dstar[it])**0.3  # * fsl1 -> bedslope factor, currently unused
             qb_tsandx = uxt / utvec * sbt
             qb_tsandy = uyt / utvec * sbt
      
