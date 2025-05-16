@@ -17,6 +17,7 @@ from scipy.interpolate import interp1d
 
 # Importing the custom functions
 from main.dispersion import disper
+from main.bedslope import bedslope_bx_by, tanbx_tanby
 from main.undertow import undertow
 from main.WaveVeloSignalTR2004 import MakeWaveVeloSignal
 from main.velocityProfileTR2004 import MakeVelProfCurrents, MakeVelProfWaves
@@ -24,21 +25,30 @@ from main.mixingCoeffs import mixingCoeffs
 from main.fallVelocitySoulsby import fallVelocitySoulsby
 from main.ShieldsCurveSoulsby import ShieldsCurveSoulsby
 
+
 # Addtional custom functions
-def convert_scalars_to_arrays(data_dict):
+def convert_scalars_to_arrays(data_dict:dict):
+    """
+    Ensures single-value user input is converted to a format accepted by the model.
+    
+    """
     for key, value in data_dict.items():
-        # Check if the value is a scalar (int or float)
+        
+        # If value is scalar -> convert to 1D single-element array
         if np.isscalar(value):
-            # Convert scalar to a 1D array (using an array with one element)
-            data_dict[key] = np.array([value])  # or use np.array([value] * n) if you need multiple elements
-        # Optionally: If you need to make sure that arrays are 1D, you can also reshape them
+            data_dict[key] = np.array([value])
+            
+        # Reshape 0D arrays to be 1D:
         elif isinstance(value, np.ndarray) and value.ndim == 0:
             data_dict[key] = np.array([value])
+            
     return data_dict
 
 
-def validate_velocity(Ur, Vr, U1, V1):
-    
+def validate_velocity(Ur:np.ndarray, Vr:np.ndarray, U1:np.ndarray, V1:np.ndarray):
+    """
+    Prevents simultaneous user input for both depth-averaged and depth-resolved velocity
+    """
     # Check if Ur and Vr are both None
     ur_vr_none = Ur is None and Vr is None
     
@@ -57,9 +67,11 @@ def filter_opt(opt_dict:dict, nrofsigmalevels:int, maxlen:int=100):
     """
     Running long timeseries will result in large output files. Preserving all input values contributes to this and is likely not necessary.
     This function applies a filter to the items in the OPT dictionary, and prevents them from being saved to output if they are array-likes exceeding specified dimensions.
+    
+    Activation of this function in the model is controlled by the keyword argument keepextensiveinput
     """
     
-    max_shape=(maxlen, 50)
+    max_shape=(maxlen, nrofsigmalevels)
     
     filtered = {}
     for key, value in opt_dict.items():
@@ -99,6 +111,8 @@ def TR2004(**kwargs):
         'V1': None,    # velocity profile in the y-direction per time step - shape [Times, z]
         'Ur': None,    # depth-averaged velocity in the x-direction per time step
         'Vr': None,    # depth-averaged velocity in the y-direction per time step
+        'Sx': None,    # local bedslope in the x-positive direction
+        'Sy': None,    # local bedslope in the y-positive direction
         'Undertow': None, # magnitude of the time-averaged velocity under waves (m/s)
         'phi': None,     # angle between the main current direction and wave direction (degrees)
         'zvel': None,    # z of velocity profile per time step (m) - can remain None if input velocity profile is equidistantly spaced in the vertical
@@ -257,9 +271,9 @@ def TR2004(**kwargs):
         The current method of this interpolation is linear, although alternative methods may be more suitable.
     """
     
+    # Determine velocity input type   
     validate_velocity(OPT['Ur'], OPT['Vr'], OPT['U1'], OPT['V1'])
     
-    # Determine velocity input type   
 
     # No depth-averaged values provided, so depth-averaged values will be computed from the profile
     if OPT['Ur'] is None and OPT['Vr'] is None:
@@ -277,6 +291,7 @@ def TR2004(**kwargs):
     
     
     # Velocity profiles as input - computue depth averaged values
+    #---------------------------------------#
     if compute_velocity_profiles == False:      
         """
         Later in the script, zvel is still required to compute a new profile from the input U1 and V1, so some input of zvel is required.
@@ -299,15 +314,12 @@ def TR2004(**kwargs):
             for it in range(len(Times)):
                 Ur[it] = np.trapz(U1[it, :], zvel[it, :]) / d[it]  # x-direction
                 Vr[it] = np.trapz(V1[it, :], zvel[it, :]) / d[it]  # y-direction  
-                
-                
+                                
         # Save velocity      
-        # data['V1'] = V1
-        # data['U1'] = U1
         data['Ur'] = Ur
         data['Vr'] = Vr
-        # data['zvel'] = zvel
-        
+    #---------------------------------------#
+
         
     # %%
     # UNDERTOW
@@ -337,11 +349,6 @@ def TR2004(**kwargs):
     phi = 90 if Hdirto is None else phi                     # fill 90 degrees if Hdirto is not entered (approximate conditions on a beach)
     phi = OPT['phi'] if OPT['phi'] is not None else phi     # use user specified value if given
     phi = np.radians(phi)                                   # convert to radians
-
-    # Bed slope angles - not currently accounted for in the code
-    tanbx = 0
-    tanby = 0
-    bs = np.sqrt(tanbx ** 2 + tanby ** 2) # local bed slope (unused)
 
     # Magnitude of current-only flow velocity (Vr in FORTRAN code)
     flowmag = np.sqrt(Vr**2 + Ur**2) 
@@ -419,6 +426,26 @@ def TR2004(**kwargs):
     Uwc = np.sqrt(Uhulp**2 + flowmag**2)            # Magnitude of wave+current flow velocity
     RMob = Uwc ** 2 / (del_rho * g * D50)     # Dimensionless mobility parameter (greek letter Psi in VR2007)     
 
+    # %%
+    # BED SLOPE
+    #------------------------------------------------------------------------# 
+    
+    # Bed slope factors in to bedload transport by modifying the direction of transport
+    
+    # Bed slope angles
+    Sx = OPT['Sx'] # in the cartesian x-direction
+    Sy = OPT['Sy'] # in the cartesian y-direction
+    tanif = 0.6    # tangens of angle of repose
+    
+    if Sx is None and Sy is None:
+        tanbx = np.zeros_like(Ur)   # Bed slope in the current direction
+        tanby = np.zeros_like(Ur)   # Bed slope normal to the current direction
+        # bs = 0                    # local bed slope ( not used )
+    
+    elif Sx is not None and Sy is not None:
+        bx, by = bedslope_bx_by(Ur, Vr, Cdir, Sx, Sy)
+        tanbx, tanby = tanbx_tanby(bx, by)
+        # bs = np.sqrt(tanbx ** 2 + tanby ** 2) 
     
     # %%
     # PARTICLE PARAMETERS
@@ -1110,8 +1137,32 @@ def TR2004(**kwargs):
             # Total intra-wave velocity including orbital motion (udt) and mean currents from wave-induced streaming and undertow (ubtot) and main currents (UCaR)
             uxt = udtx[it, :] + ubtotx[it] + UCaR[it] * np.sin(np.radians(Cdir[it]))
             uyt = udty[it, :] + ubtoty[it] + UCaR[it] * np.cos(np.radians(Cdir[it]))
-                       
+            
+            # Intra-wave velocity vector
             utvec = np.sqrt(uxt**2 + uyt**2)
+            
+            # Bedslope            
+            BSLS=(tanbx[it]*uxt / abs(utvec)) + (tanby[it]*uyt/abs(utvec))
+            BSLN=(tanbx[it]*uyt / abs(utvec)) + (tanby[it]*uxt/abs(utvec))
+            fsl1 = 1./(1. - BSLS/tanif)
+            # fsl1=Bagnold factor; can be better applied after time-averaging of bed load (see below fsl3)
+            # BSLS and BSLN are positive for downsloping beds
+            # fsl1=1./(1.+bsls/tanif)if BSLS is defined to be negative for downsloping bed
+            angleB = np.arctan(BSLS)
+            angleG = np.arctan(BSLN)
+            angleP = np.arctan(tanif) 
+            fsl2 = (1-angleB/angleP)**0.75*(1-angleG/angleP)**0.37
+            # fsl2 = np.sin(np.arcatan(tanif) + np.arctan(BSLS))/ np.sin(np.arcatan(tanif)) # Alternative line in fortran
+            # BSLS is the tangens of the slope in direction of velocity vecor (s-direction)
+            
+            print(taucr.shape)
+            print(taucr[it].shape)
+            print(fsl2.shape)
+            print(fsl2)
+            print(fsl1)
+            
+            # Effect of bedslope on critical shear stress
+            taucr[it] = taucr[it] * fsl2
             
             # bedload transport with fcw method01                        
             tau1t = 0.5 * rhow[it] * fcw1[it] * utvec**2            
@@ -1127,7 +1178,7 @@ def TR2004(**kwargs):
             TT[TT < 0.0001] = 0.0001
             uster1t = np.sqrt(tau1t / rhow[it])
             
-            sbt = 0.5 * fsilt * (1. - pclay) * D50 * rhos * uster1t * TT**1 / (Dstar[it])**0.3
+            sbt = 0.5 * fsilt * (1. - pclay) * fsl1 * D50 * rhos * uster1t * TT**1 / (Dstar[it])**0.3
             qb_tsandx = uxt / utvec * sbt
             qb_tsandy = uyt / utvec * sbt
      
