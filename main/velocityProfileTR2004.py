@@ -35,10 +35,10 @@ NB:
 """
 
 # In[]    
-# Old version that has to be called inside a loop over time
+# Old version that has to be called inside a loop over time (no longer used)
 def makeVelocityProfile(Uw, Uc, d, aR, DELm, RC, RA, nrofsigmalevels):
     
-    # Parameters -> TO DO: find out what these are  
+    # Parameters
     alpha1 = 0.5            
     alpha2 = 1.0
     c10 = -1.0 + np.log(30*d / RA)
@@ -163,7 +163,7 @@ def MakeVelProfWaves(Uw, Hdirto, d, aR, DELm, RC, RA, nrofsigmalevels, Times):
       -If phi=180 (waves against current), then Ur cos(phi) will be positive (Ur and Vr in same direction)
     
     
-    The Ur in this comment should be read as Uw, while Vr is the overall current direction (UCz).
+    The Ur in the above comment is Uw in this function, while Vr is the overall current (UCz).
     """
 
     # Parameters for shape of wave profile above the mixing layer 
@@ -204,7 +204,6 @@ def MakeVelProfWaves(Uw, Hdirto, d, aR, DELm, RC, RA, nrofsigmalevels, Times):
     # Initialize UWz
     UWz = np.full((len(Times), nrofsigmalevels), np.nan) # Wave-related velocity
     
-
     # Reshape variables for linearized operation (only inside the function)          
     DELm = np.repeat(DELm[:, np.newaxis], nrofsigmalevels, axis=1)
     UDELw = np.repeat(UDELw[:, np.newaxis], nrofsigmalevels, axis=1)

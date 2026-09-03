@@ -7,28 +7,38 @@ Created on Wed May 14 13:38:25 2025
 
 # Basic script to run the model and get some outputs visualized
 # Can be used as a starting point to write a runscript
+# Plotting is set up for multiple sediment fractions
 
 import numpy as np
 import matplotlib.pyplot as plt
+import sys
+sys.path.append('..')
+from main.TR2004 import TR2004
 
-from main.TR2004_main import TR2004
+def angle_to_north(Ur, Vr):
+	angle_rad = np.arctan2(Ur, Vr)
+	angle_deg = np.degrees(angle_rad)
+	return (angle_deg + 360) % 360
 
 #%%
 # Constants and initialization
 g = 9.81
 
-Times = np.arange(0, 1, 300/(24*3600))          # Time in days, 5 min steps
+Times = np.arange(0, 2, 300/(24*3600))          # Time in days, 5 min steps
 T = 12.25 / 24                                  # Tidal period in days
 z0 = -1                                         # Bed level
 wl = 1.5 * np.sin(2 * np.pi * Times / T)        # Water level as tidal signal
 d = -z0 + wl                                    # Water depth
-d[d<=0] = np.nan                             # Less than 10 cm depth = dry bed, no flow or transport
+d[d<=0.05] = np.nan                             # Less than 5 cm depth = dry bed, no flow or transport
 # If depth threshold is set to zero, transport just before and after wetting/drying explodes
 
 # Sediment properties
-D10 = 0.00010
-D50 = 0.00025
-D90 = 0.00050
+NS=5
+DSI = [50e-6, 70e-6, 150e-6, 200e-6, 300e-6]
+PSI = [0.2, 0.2, 0.2, 0.2, 0.2]
+D50 = DSI[2]
+D10 = 40e-6
+D90 = 250e-6
 rhos = 2650 # density of sediment
 psand, pmud, pgravel, pclay = 1, 0, 0, 0
 
@@ -37,45 +47,43 @@ te = 15     # temperature
 sal = 25    # salinity
 
 # Depth-averaged flow velocity timeseries
-flow_velocity = 0.05 * np.cos(2 * np.pi * Times / T) 
+flow_velocity = 0.2 * np.cos(2 * np.pi * Times / T + 0.25*np.pi) 
 Vr = flow_velocity * np.sin(np.radians(45)) # Flow in y-direction as tidal signal
 Ur = flow_velocity * np.sin(np.radians(45)) # Flow in x-direction as tidal signal
 
 # Wave property timeseries
-Hm0 = np.ones_like(Times) * 0.3       # Significant wave height
+Hs = np.ones_like(Times) * 0.2        # Significant wave height
 Tp = np.ones_like(Times) * 5          # Peak period
-# phi = 90                            # Wave-current angle
-Hdirto = 0 * np.ones_like(Times)      # Wave direction in degrees from north
+phi = 0                               # Wave-current angle
 
 # Vertical discretization
 nrofsigmalevels = 50
 iz = np.arange(1, nrofsigmalevels + 1)                  # Sigma level indices
 salt = sal*np.ones((len(Times), nrofsigmalevels))       # salinity timeseries with vertical, assuming sal is a constant value
 
-# Roughness parameters. If NaN, computed by the main TR2004 model function
-myks_w = np.nan  
-myks_c = np.nan
-myaR = np.nan
-
 data = TR2004(
-    Times=Times,
-    iz=iz,
-    Hs=Hm0,
-    Tp=Tp,
-    Hdirto=Hdirto,
-    Ur=Ur,
-    Vr=Vr,
-    d=d,
-    salt=salt,
-    D10=D10,
-    D50=D50,
-    D90=D90,
-    psand=psand,
-    pmud=pmud,
-    pgravel=pgravel,
-    computewaverelated=True,
-    compute_undertow=False,
-    nrofsigmalevels=nrofsigmalevels
+			Times=Times,
+			Hs=np.ones_like(Vr)*Hs,
+			Tp=np.ones_like(Vr)*Tp,
+			Vr=Vr,
+			Ur=Ur,
+			Hdirto=((angle_to_north(Ur, Vr)-phi)%360)*np.ones_like(Vr), # wave direction in nautical convention
+			Undertow=np.zeros_like(Vr),
+			d=np.ones_like(Vr)*d,
+			salt=salt,
+			nfracs=NS,
+            D10=D10,
+            D50=D50,
+            D90=D90,
+			DSI=DSI,    
+			pfracs=PSI,
+			pclay=pclay,
+			compute_undertow=False,
+			keepwavesignal=True,
+			nrofsigmalevels=nrofsigmalevels,
+			iz=np.arange(1, nrofsigmalevels+1),
+			Shields_Soulsby=False,
+			wss_method='VanRijn'
 )
 
 
@@ -84,7 +92,7 @@ data = TR2004(
 plt.close('all')
 
 # Timestep for profile plots
-timestep = 70
+timestep = 150
 
 #=== Timeseries plots ===#
 
@@ -112,18 +120,20 @@ plt.legend()
 # transport over time
 plt.figure()
 plt.title('Sediment transport')
-plt.plot(Times, data['qs_sandx_dint'], label='qs_sandx')
-plt.plot(Times, data['qs_sandy_dint'], label='qs_sandy')
-plt.plot(Times, data['qb_sandx'], label='qb_sandx')
-plt.plot(Times, data['qb_sandy'], label='qb_sandy')
+plt.plot(Times, np.sum(data['qs_sandx_dint'], axis=0), label='qs_sandx')
+plt.plot(Times, np.sum(data['qs_sandy_dint'], axis=0), label='qs_sandy')
+plt.plot(Times, np.sum(data['qb_sandx'], axis=0), label='qb_sandx')
+plt.plot(Times, np.sum(data['qb_sandy'], axis=0), label='qb_sandy')
 plt.xlabel('Time (days)')
 plt.ylabel('Sediment transport - depth-integrated (kg/m2/s)')
+plt.grid()
 plt.legend()
 
 # concentration over time
 plt.figure()
-plt.title('Suspended sediment concentration')
-plt.plot(Times, data['csandref'], label='CA')
+plt.title('Near-bed suspended sediment concentration')
+for frac in range(NS):
+   plt.plot(Times, data['csandref'][frac,:], label=f'CA frac {frac+1}')
 plt.xlabel('Time (days)')
 plt.ylabel('Sediment concentration (kg/m3)')
 plt.grid()
@@ -132,8 +142,8 @@ plt.legend()
 # bottom stress over time
 plt.figure()
 plt.title('Bottom stress')
-plt.plot(Times, data['tauCEF'], label='τc_eff')
-plt.plot(Times, data['tauCWE'], label='τcw_eff')
+# plt.plot(Times, data['tauCEF'], label='τc_eff')
+# plt.plot(Times, data['tauCWE'], label='τcw_eff')
 plt.plot(Times, data['tauc'], label='τc')
 plt.plot(Times, data['tauw'], label='τw')
 plt.plot(Times, data['taucr'], 'k--', label='τcrit')
@@ -173,9 +183,10 @@ plt.legend()
 # mixing
 plt.figure()
 plt.title(f'Mixing profiles at timestep {timestep}')
-plt.plot(data['ESC'][timestep,:], data['z'][timestep,:], label='ESC')
-plt.plot(data['ESW'][timestep,:], data['z'][timestep,:], label='ESW')
-plt.plot(data['ES'][timestep,:], data['z'][timestep,:], label='ES')
+for frac in range(NS):
+   plt.plot(data['ESC'][frac, timestep,:], data['z'][timestep,:], label=f'ESC frac {frac+1}')
+   plt.plot(data['ESW'][frac, timestep,:], data['z'][timestep,:], label=f'ESW frac {frac+1}')
+   plt.plot(data['ES'][frac, timestep,:], data['z'][timestep,:], label=f'ES frac {frac+1}')
 plt.xlabel('Mixing coefficient (m2/s)')
 plt.ylabel('Height above bed (m)')
 plt.grid()
@@ -184,7 +195,8 @@ plt.legend()
 # concentration profile
 plt.figure()
 plt.title(f'Concentration profile at timestep {timestep}')
-plt.plot(data['csand'][timestep,:], data['z'][timestep,:], label='cprof')
+for frac in range(NS):
+   plt.plot(data['csand'][frac, timestep,:], data['z'][timestep,:], label=f'cprof frac {frac+1}')
 plt.xlabel('sediment concentration (kg/m3)')
 plt.ylabel('Height above bed (m)')
 plt.grid()
