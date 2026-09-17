@@ -72,7 +72,7 @@ def ws_van_rijn(d, del_rho, g, nu, dsand, dgravel):
     return ws
 
 
-def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn'):
+def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn', overrideDsus=False, facDsus=None):
     """
     Compute fall velocities for multiple sediment fractions and bed material,
     adapted from the TRANSPOR2004 Fortran subroutine 'init'.
@@ -86,6 +86,9 @@ def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn'):
         - ns: number of fractions
         - RMob, d10: parameters needed for Dsus calculation when ns=1 (RMob can be scalar or array over time)
         - method: 'VanRijn' or 'Soulsby'
+        - overrideDsus: Optional flag to reproduce D-MOR, where for VR2007 Dsus = D50*facDsus. 
+                        For VR1993 it is possible to override this , but apparently not for VR2007
+        - facDsus: optional factor for Ds when computing from D50. Van Rijn recommends 0.6 - 1.0 (D-Morphology User Manual; Van Rijn 1993)
 
     Returns:
         - wsi: array of fall velocities per fraction (m/s) with shape (ns, ntimes)
@@ -175,9 +178,16 @@ def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn'):
 
         # Compute wss if ns == 1 using Dsus
         elif ns == 1:
-            if d10 is None:
-                raise ValueError("d10 must be provided when ns==1 for Dsus calculation")
-            Dsus = calc_Dsus(d10, d50, RMob, dsilt=dsilt)  # (nt,)
+            if overrideDsus == True:
+                print('Replicating D-MOR behavior for diameter of suspended sediment')
+                if facDsus == None:
+                    raise ValueError("facDsus must be provided if overrideDsus=True")
+                Dsus = d50*facDsus
+            else:
+                if d10 is None:
+                    raise ValueError("d10 must be provided when ns==1 for Dsus calculation")
+                Dsus = calc_Dsus(d10, d50, RMob, dsilt=dsilt)  # (nt,)
+                
             wsi[0,:] = ws_van_rijn(Dsus, del_rho, g, nu, dsand, dgravel)
             # dshh = 0.01 * g * del_rho * Dsus ** 3 / (nu ** 2)
             # wss = np.empty(nt, dtype=float)
@@ -215,7 +225,7 @@ if __name__ in "__main__":
     rhow = 1000
     nu = 1e-6
     del_rho = (rhos - rhow) / rhow
-    RMob = 600  # Mobility parameter > 550 for Dsus calculation
+    RMob = 400  # Mobility parameter < 550 for Dsus calculation
     
     # Grain size range for plotting (in meters)
     grain_sizes = np.logspace(-5, -2, 100)  # from 10 microns to 10 mm
@@ -333,7 +343,7 @@ if __name__ in "__main__":
     plt.tight_layout()
     plt.show()
 
-    #%% Check on residence timescale resulting from fall velocity
+    #%% Check on travel distance resulting from fall velocity
     depths = np.arange(0.25, 10.25, 0.25)  
     flowvelocities = np.arange(0.1, 1.6, 0.1)
 
@@ -343,20 +353,20 @@ if __name__ in "__main__":
     wsb = ws_van_rijn(d50, np.atleast_1d(del_rho), g, np.atleast_1d(nu), dsand=0.000062, dgravel=0.002)
     print(f"Fall velocity for d50={d50*1e6:.1f} μm: {wsb[0]:.6f} m/s")
 
-    # Calculate residence timescale for each depth and flow velocity
-    residence_timescale = np.empty((len(depths), len(flowvelocities)), dtype=float)
+    # Calculate travel distance for each depth and flow velocity
+    travel_distance = np.empty((len(depths), len(flowvelocities)), dtype=float)
     for i, depth in enumerate(depths):
         for j, flow_velocity in enumerate(flowvelocities):
             # Residence timescale as a spatial scale: distance travelled by water parcel before sediment settles
-            residence_timescale[i, j] = flow_velocity * depth / wsb[0]  # in seconds
+            travel_distance[i, j] = flow_velocity * depth / wsb[0]  # in seconds
 
     # Plot residence timescale as a heatmap
     plt.figure(figsize=(10, 6))
-    plt.imshow(residence_timescale, aspect='auto', origin='lower',
+    plt.imshow(travel_distance, aspect='auto', origin='lower',
                extent=[flowvelocities[0], flowvelocities[-1], depths[0], depths[-1]],
                cmap='viridis')
-    plt.colorbar(label='Residence timescale (s)')
-    plt.xlabel('Flow velocity (m/s)')
+    plt.colorbar(label='Distance travelled (m)')
+    plt.xlabel('Flow velocity (assumed depth-uniform) (m/s)')
     plt.ylabel('Depth (m)')
-    plt.title('Residence timescale heatmap')
+    plt.title('Distance travelled by particle entrained to top of water column')
     plt.show()

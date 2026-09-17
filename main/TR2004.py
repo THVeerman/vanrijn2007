@@ -87,6 +87,8 @@ def TR2004(**kwargs):
         # 'calmix': 1,       # mixing calibration coefficient
         'betamax': 1.5,    # maximum beta value for calibration
         'calbeta': 1,      # calibration for beta
+        'overrideDsus': False, # Flag to override the calculation of Dsus in calcSedFracs.py to match D-Morphology behavior
+        'facDsus': 1,          # if overrideDsus: Dsus = D50 * facDsus
         'keepextensiveinput': False, # Store all input, including potentially large arrays
         'keepextensivedata': True, # output will contain many intermediate parameters if True, only transports if False
         'keepwavesignal': False,
@@ -446,15 +448,17 @@ def TR2004(**kwargs):
     #------------------------------------------------------------------------#
     # Fall velocities (vectorized over time)
     wsi, wsb, Dstari, Dstar, wss, Dsus = calc_ws(
-        dsi=dsi,
-        d50=D50,
-        del_rho=del_rho,
-        g=g,
-        nu=nu,
-        ns=nfracs,
-        RMob=RMob,
-        d10=D10,
-        method=OPT['wss_method']
+        dsi = dsi,
+        d50 = D50,
+        del_rho = del_rho,
+        g = g,
+        nu = nu,
+        ns = nfracs,
+        RMob = RMob,
+        d10 = D10,
+        method = OPT['wss_method'],
+        overrideDus = OPT['overrideDsus'],
+        facDsus = OPT['facDsus'] # optional override to match D-MOR, not in TR2004.FOR
     )
     
     # Cohesion factors (VR2007 Part I: "which expresses the effect of a gradually decreasing megaripple roughness for very fine sediment beds")
