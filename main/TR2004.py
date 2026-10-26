@@ -16,7 +16,7 @@ from scipy.interpolate import interp1d
 
 # Importing the custom functions
 from main.utilities import convert_scalars_to_arrays, filter_opt
-from main.dispersion import disper
+from main.wave_orbital_motion import wave_orbital_motion, check_wave_realism
 from main.bedslope import bedslope_bx_by, tanbx_tanby
 from main.undertow import undertow
 from main.bedformRoughness import bedformRoughness
@@ -27,7 +27,6 @@ from main.fallVelocity import calc_ws
 from main.ShieldsCurveSoulsby import ShieldsCurveSoulsby
 from main.calcSedFracs import calc_sedfracs
 from main.WaveSignalRuessink import WaveSignalRuessink
-from main.check_wave_realism import check_wave_realism, enforce_wave_realism
 from main.velocityProfileAsInput import validate_velocity, process_velocity_profile
 
 # %%
@@ -317,44 +316,12 @@ def TR2004(**kwargs):
     # Magnitude of current-only flow velocity (Vr in FORTRAN code)
     flowmag = np.sqrt(Vr**2 + Ur**2) 
     
-    # Dispersion calculation
-    k = np.zeros_like(flowmag) * np.nan
-    for i in range(len(k)):
-        k[i] = disper(2 * np.pi / data['Tp'][i], d[i], flowmag[i], phi[i])  
-          
-    # Orbital motion
-    abw = data['Hs'] / (2 * np.sinh(k * d))                   # peak wave orbital excursion
-    wavelen = 2 * np.pi / k  # wave length
-    tp1 = data['Tp'] / (1-( flowmag*data['Tp'] * np.cos(phi) )/ wavelen) # Wave-current interaction affects the peak period Tp   
-    # ubw = np.pi * data['Hs'] / (tp1 * np.sinh(k * d))  # peak wave orbital velocity
-    ubw = 2 * np.pi * abw / tp1  # peak wave orbital velocity
+    # Wave parameters (wave_orbital_motion.py)   
+    k, wavelen, tp1, abw, ubw, no_wave_mask = wave_orbital_motion(data['Tp'], data['Hs'], d, flowmag, phi, min_period=1.0, g=9.81)
     
-    """
-    The disper function tries several methods to converge on a solution for k.
-    However, if strong currents oppose the waves, no solution for k may exist.
-    The original Fortran code has no solution for this and will fail on error.
-    The solution applied below is to set wave parameters to zero. Some modifications
-    are made to handle /0 cases later. In this way, current-related transport is
-    still computed and NaN does not propagate.
-    """
-    
-    # Wave number may return NaN if not converged, but this will propagate NaN's
-    abw[np.where(np.isnan(abw))] = 0
-    ubw[np.where(np.isnan(ubw))] = 0
-    tp1[np.where(np.isnan(tp1))] = 0  # set to 0; current-only bedload is used for these timesteps (see no_wave_mask below)
-    wavelen[np.where(np.isnan(wavelen))] = 0
-
-    # Mask for timesteps where dispersion failed: intra-wave loop is bypassed and current-only bedload is computed instead
-    no_wave_mask = (tp1 == 0)
-    
-    if OPT['checkwaverealism'] == True:
-       # Check on realistic wave conditions (waves should not be breaking)
-       warnings = check_wave_realism(Hs=data['Hs'], L=wavelen, k=k, T=tp1, h=d, g=9.81, tol=0.15, max_warn=10)
-       # for issue, msg in warnings.items():
-       #    print(msg)
-       
-       # set wave height to zero if waves exceed breaking criteria for steepness and H/depth ratio
-       _, Hmask = enforce_wave_realism(Hs=data['Hs'], L=wavelen, k=k, T=tp1, h=d, g=9.81, tol=0.15)
+    # Check on realistic wave height and steepness, advised if combining measurements with model output
+    if OPT['checkwaverealism']:
+        unrealistic = check_wave_realism(Hs=data['Hs'], L=wavelen, k=k, h=d, raise_error=False)
     
     if OPT['wave_asymmetry_method'] == 'IH':
        # Wave velocity skewness (Isobe-Horikawa modified by Grasmeijer)
@@ -457,7 +424,7 @@ def TR2004(**kwargs):
         RMob = RMob,
         d10 = D10,
         method = OPT['wss_method'],
-        overrideDus = OPT['overrideDsus'],
+        overrideDsus = OPT['overrideDsus'],
         facDsus = OPT['facDsus'] # optional override to match D-MOR, not in TR2004.FOR
     )
     

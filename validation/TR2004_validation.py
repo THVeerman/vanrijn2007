@@ -71,21 +71,21 @@ print('Preparing parameters...')
 # Generic run variable configuration
 # Choose which external parameter to sweep: 'PHI','VR','UR','HS','TP'
 # ---------------------------------------------------------------------------
-RUN_VAR = 'PHI'  # Change this to sweep another variable from the list
+RUN_VAR = 'VR'  # Change this to sweep another variable from the list
 
 # Default base values (can be tuned, but Fortran may not handle some combinations)
-PHI_base = 0.0            # deg
+PHI_base = 90.0            # deg
 VR_base = 0.3               # m/s
 UR_base = 0.0               # m/s (undertow)
 HS_base = 0.2               # m
 TP_base = 5.0               # s
-d_base = 5.0                # m water depth
+d_base = 1.0                # m water depth
 
 # Define the sequence of values for the chosen run variable
 if RUN_VAR == 'PHI':
 	run_values = np.arange(0, 185, 5)
 elif RUN_VAR == 'VR':
-	run_values = np.linspace(0.05, 0.6, 11)
+	run_values = np.linspace(0.05, 0.6, 20)
 elif RUN_VAR == 'UR':
 	run_values = np.linspace(-0.3, 0.3, 13)
 elif RUN_VAR == 'HS':
