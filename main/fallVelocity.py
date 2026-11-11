@@ -27,20 +27,21 @@ def ws_Soulsby(Dstar, D50, nu):
 
 def calc_Dsus(D10, D50, RMob, dsilt=0.000032):
     """
-    Grain diameter of suspended sediment as detailed in Van Rijn (2007, Part II) . Only used if nfracs=1.
+    Grain diameter of suspended sediment as detailed in Van Rijn (2007, Part II). Only used if nfracs=1.
+
+    D10, D50, RMob: scalar or time-varying array, broadcast to a common shape.
     """
-    RMob = np.atleast_1d(RMob).astype(float)
-    D50 = float(D50)
-    D10 = float(D10)
+    D10, D50, RMob = np.broadcast_arrays(np.asarray(D10, dtype=float),
+                                          np.asarray(D50, dtype=float),
+                                          np.asarray(RMob, dtype=float))
+
     Dsus = (1 + 0.0006 * (D50 / D10 - 1.0) * (RMob - 550)) * D50
-    
-    # Conditions from Fortran (vectorized)
-    mask_ge_550 = RMob >= 550.0
-    Dsus[mask_ge_550] = D50
+
+    # Conditions from Fortran, vectorized with np.where instead of boolean-mask assignment
+    Dsus = np.where(RMob >= 550.0, D50, Dsus)
     Dsus = np.where(Dsus <= 0.5 * (D10 + D50), 0.5 * (D10 + D50), Dsus)
-    Dsus = np.where(Dsus <= 0.5 * dsilt, 0.5 * dsilt, Dsus)
-    if D50 <= dsilt:
-        Dsus = np.ones_like(RMob) * D50
+    Dsus = np.where(D50 <= dsilt, D50, Dsus)
+    Dsus = np.where(Dsus <= 0.5 * dsilt, 0.5 * dsilt, Dsus)  # lowest limit is 16 um
 
     return Dsus
 
@@ -55,7 +56,7 @@ def ws_van_rijn(d, del_rho, g, nu, dsand, dgravel):
     nt = del_rho.shape[0]
     if np.isscalar(d):
         d = np.full(nt, d, dtype=float)
-
+        
     ws = np.empty_like(del_rho, dtype=float)
 
     mask1 = d < 1.5 * dsand
@@ -72,19 +73,20 @@ def ws_van_rijn(d, del_rho, g, nu, dsand, dgravel):
     return ws
 
 
-def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn', overrideDsus=False, facDsus=None):
+def calc_ws(d50, del_rho, g, nu, ns, RMob, dsi=None, d10=None, method='VanRijn', overrideDsus=False, facDsus=None):
     """
     Compute fall velocities for multiple sediment fractions and bed material,
     adapted from the TRANSPOR2004 Fortran subroutine 'init'.
 
     Parameters:
-        - dsi: list or array of grain diameters per fraction (m) - see also calcSedFracs.py
-        - d50: bulk median grain size (m)
+        - d50: bulk median grain size (m) - scalar or array over time
         - del_rho: relative density difference (rhos - rhow) / rhow (scalar or array over time)
         - g: gravitational acceleration (m/s^2)
         - nu: kinematic viscosity of water (m^2/s) (scalar or array over time)
         - ns: number of fractions
-        - RMob, d10: parameters needed for Dsus calculation when ns=1 (RMob can be scalar or array over time)
+        - RMob, d10: parameters needed for Dsus calculation when ns=1 (scalar or array over time)
+        - dsi: grain diameter per fraction (m), time-invariant. Required when ns > 1; must not
+               be provided when ns == 1 (the single fraction equals d50, which may vary in time).
         - method: 'VanRijn' or 'Soulsby'
         - overrideDsus: Optional flag to reproduce D-MOR, where for VR2007 Dsus = D50*facDsus. 
                         For VR1993 it is possible to override this , but apparently not for VR2007
@@ -96,6 +98,7 @@ def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn', over
         - Dstari: dimensionless particle size per fraction with shape (ns, ntimes)
         - Dstar: dimensionless particle size for median grain size with shape (ntimes,)
         - wss: fall velocity of suspended sediment (m/s) with shape (ntimes,) if ns == 1, else None
+        - Dsus: diameter of suspended sediment (m) with shape (ntimes,) if ns == 1, else None
     """
 
     # Reference sizes (in meters)
@@ -104,39 +107,50 @@ def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn', over
     dsand = 0.000062 # sand/silt boundary
     dgravel = 0.002  # gravel/sand boundary
 
-    # Normalize inputs for vectorized time handling
-    dsi = np.asarray(dsi, dtype=float).reshape(ns)
-    d50 = float(d50)
+    # Guards against mismatching input related to single- or multi-fraction mode
+    if ns <= 0:
+        raise ValueError(f"nfracs should be at least one, user specified {ns}")
+    if ns > 1 and dsi is None:
+        raise ValueError("dsi must be provided (one value per fraction) when ns > 1.")
+    
+    # Cast and broadcast time-dependent inputs to a common shape (nt,)
+    d50 = np.atleast_1d(np.asarray(d50, dtype=float))
     del_rho = np.atleast_1d(np.asarray(del_rho, dtype=float))
     nu = np.atleast_1d(np.asarray(nu, dtype=float))
     RMob = np.atleast_1d(np.asarray(RMob, dtype=float))
-    
-    # Broadcast time-dependent inputs to common shape
-    del_rho, nu, RMob = np.broadcast_arrays(del_rho, nu, RMob)
+    if d10 is not None:
+        d10 = np.atleast_1d(np.asarray(d10, dtype=float))
+        d50, del_rho, nu, RMob, d10 = (a.copy() for a in np.broadcast_arrays(d50, del_rho, nu, RMob, d10))
+    else:
+        d50, del_rho, nu, RMob = (a.copy() for a in np.broadcast_arrays(d50, del_rho, nu, RMob))
     nt = del_rho.shape[0]
 
     wsi = np.zeros((ns, nt), dtype=float)
     Dstari = np.zeros((ns, nt), dtype=float)
     wss = None
-    
-    if ns<=0:
-        raise ValueError(f"nfracs should be at least one, user specified {ns}")
+    Dsus = None
 
-    # Compute dimensionless size for each fraction (vectorized over time)
+    # Dimensionless size factor (vectorized over time)
     factor = (del_rho * g / (nu ** 2)) ** (1.0 / 3.0)  # shape (nt,)
-    for i in range(ns):
-        dss = dsi[i]
-        if dss <= 0.5 * dsilt:
-            dss = 0.5 * dsilt
-        Dstari[i, :] = dss * factor
+
+    if ns == 1:
+        # ns==1: fraction diameter equals d50, floored at the silt boundary
+        dsi_floor = np.maximum(d50, 0.5 * dsilt)
+        Dstari[0, :] = dsi_floor * factor
+    else:
+        # dsi is time-invariant: one value per fraction
+        dsi = np.atleast_1d(np.asarray(dsi, dtype=float))
+        if dsi.shape[0] != ns:
+            raise ValueError(f"dsi must have {ns} entries (one per fraction), got {dsi.shape[0]}.")
+        dsi_floor = np.maximum(dsi, 0.5 * dsilt)  # shape (ns,)
+        for i in range(ns):
+            Dstari[i, :] = dsi_floor[i] * factor
 
     # Dimensionless size for median grain size
     Dstar = d50 * factor
-    
-    
+
     #=== SOULSBY ===#
     if method == 'Soulsby':
-        # If ns == 1, compute Dsus and wss using Soulsby (vectorized over time)
         if ns == 1:
             if d10 is None:
                 raise ValueError("d10 must be provided when ns==1 for Dsus calculation")
@@ -147,71 +161,35 @@ def calc_ws(dsi, d50, del_rho, g, nu, ns, RMob, d10=None, method='VanRijn', over
         else:
             # Compute wsi for each fraction using Soulsby
             for i in range(ns):
-                wsi[i, :] = ws_Soulsby(Dstari[i, :], dsi[i], nu)
-            Dsus = None
+                wsi[i, :] = ws_Soulsby(Dstari[i, :], dsi_floor[i], nu)
         # Bed material fall velocity
         wsb = ws_Soulsby(Dstar, d50, nu)
     #======#
-    
+
     #=== VAN RIJN ===#
     else:  # Van Rijn method (default)
-        # Compute wsi per fraction
         if ns > 1:
+            # Compute wsi per fraction (scalar per fraction, broadcasts over time)
             for i in range(ns):
-                wsi[i,:] = ws_van_rijn(dsi[i], del_rho, g, nu, dsand, dgravel)
-                # dss = dsi[i]
-                # if dss <= 0.5 * dsilt:
-                #     dss = 0.5 * dsilt
+                wsi[i, :] = ws_van_rijn(dsi_floor[i], del_rho, g, nu, dsand, dgravel)
 
-                # if dss < 1.5 * dsand:
-                #     ws = (del_rho * g * dss ** 2) / (18.0 * nu)
-
-                # elif dss >= 1.5 * dsand and dss < 0.5 * dgravel:
-                #     dsh = 0.01 * g * del_rho * dss ** 3 / (nu ** 2)  # (nt,)
-                #     ws = (10.0 * nu / dss) * (np.sqrt(1.0 + dsh) - 1.0)
-
-                # else:
-                #     ws = 1.1 * np.sqrt(del_rho * g * dss)
-
-                # wsi[i, :] = ws
-                Dsus = None
-
-        # Compute wss if ns == 1 using Dsus
-        elif ns == 1:
+        else:  # ns == 1: compute wss via Dsus
             if overrideDsus == True:
                 print('Replicating D-MOR behavior for diameter of suspended sediment')
-                if facDsus == None:
+                if facDsus is None:
                     raise ValueError("facDsus must be provided if overrideDsus=True")
-                Dsus = d50*facDsus
+                Dsus = d50 * facDsus
             else:
                 if d10 is None:
                     raise ValueError("d10 must be provided when ns==1 for Dsus calculation")
                 Dsus = calc_Dsus(d10, d50, RMob, dsilt=dsilt)  # (nt,)
-                
-            wsi[0,:] = ws_van_rijn(Dsus, del_rho, g, nu, dsand, dgravel)
-            # dshh = 0.01 * g * del_rho * Dsus ** 3 / (nu ** 2)
-            # wss = np.empty(nt, dtype=float)
-            # mask1 = Dsus < 1.5 * dsand
-            # mask2 = (Dsus >= 1.5 * dsand) & (Dsus < 0.5 * dgravel)
-            # mask3 = Dsus >= 0.5 * dgravel
-            # wss[mask1] = (del_rho[mask1] * g * Dsus[mask1] ** 2) / (18.0 * nu[mask1])
-            # wss[mask2] = (10.0 * nu[mask2] / Dsus[mask2]) * (np.sqrt(1.0 + dshh[mask2]) - 1.0)
-            # wss[mask3] = 1.1 * np.sqrt(del_rho[mask3] * g * Dsus[mask3])
-            # wsi[0, :] = wss
 
+            wsi[0, :] = ws_van_rijn(Dsus, del_rho, g, nu, dsand, dgravel)
 
         # Bed material fall velocity (Van Rijn)
         wsb = ws_van_rijn(d50, del_rho, g, nu, dsand, dgravel)
-        # if d50 <= 1.5 * dsand:
-        #     wsb = (del_rho * g * d50 ** 2) / (18.0 * nu)
-        # elif d50 > 1.5 * dsand and d50 < 0.5 * dgravel:
-        #     d50h = 0.01 * g * del_rho * d50 ** 3 / (nu ** 2)
-        #     wsb = (10.0 * nu / d50) * (np.sqrt(1.0 + d50h) - 1.0)
-        # else:
-        #     wsb = 1.1 * np.sqrt(del_rho * g * d50)
     #======#
-    
-    
+
     return wsi, wsb, Dstari, Dstar, wss, Dsus
 
 #%%
@@ -249,11 +227,11 @@ if __name__ in "__main__":
     
         for d in grain_sizes:
             if ns == 1:
-                dsi = [d]
-                wsi_vr_, wsb_vr_, _, _, wss_vr_, _= calc_ws(dsi=dsi, d50=d, del_rho=del_rho, g=g,
+                # dsi is not provided for ns==1: the single fraction equals d50 itself
+                wsi_vr_, wsb_vr_, _, _, wss_vr_, _= calc_ws(d50=d, del_rho=del_rho, g=g,
                                                          nu=nu, ns=1,
                                                          RMob=RMob, d10=d10, method='VanRijn')
-                wsi_so_, wsb_so_, _, _, wss_so_, _ = calc_ws(dsi=dsi, d50=d, del_rho=del_rho, g=g,
+                wsi_so_, wsb_so_, _, _, wss_so_, _ = calc_ws(d50=d, del_rho=del_rho, g=g,
                                                          nu=nu, ns=1,
                                                          RMob=RMob, d10=d10, method='Soulsby')
     

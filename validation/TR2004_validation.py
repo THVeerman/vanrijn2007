@@ -71,15 +71,15 @@ print('Preparing parameters...')
 # Generic run variable configuration
 # Choose which external parameter to sweep: 'PHI','VR','UR','HS','TP'
 # ---------------------------------------------------------------------------
-RUN_VAR = 'VR'  # Change this to sweep another variable from the list
+RUN_VAR = 'HS'  # Change this to sweep another variable from the list
 
 # Default base values (can be tuned, but Fortran may not handle some combinations)
 PHI_base = 90.0            # deg
 VR_base = 0.3               # m/s
 UR_base = 0.0               # m/s (undertow)
-HS_base = 0.2               # m
+HS_base = 0.3               # m
 TP_base = 5.0               # s
-d_base = 1.0                # m water depth
+d_base = 10.0                # m water depth
 
 # Define the sequence of values for the chosen run variable
 if RUN_VAR == 'PHI':
@@ -328,11 +328,12 @@ for i, var in enumerate(varsToPlot):
     plt.figure()
     plt.title(f'{title} (sweep {RUN_VAR})')
     for j in range(len(var)):
-        if var[j] == 'aR':
-            plt.plot(run_values, single_values[(var[j], 'Python')], 'g', label=f'aR')
-        else:
-            plt.plot(run_values, single_values[(var[j], 'Python')], 'r', label=f'P {var[j]}')
-        plt.plot(run_values, single_values[(var[j], 'TR2004')], 'b', linestyle=linestyles[j], label=f'F {var[j]}')
+        plt.plot(run_values, single_values[(var[j], 'Python')], 'r', label=f'P {var[j]}')
+        if var[j] != 'aR':
+            plt.plot(run_values, single_values[(var[j], 'TR2004')], 'b', linestyle=linestyles[j], label=f'F {var[j]}')
+        elif var[j] == 'aR':
+            values = [profiles[str(p)]['TR2004']['z'][0] for p in range(len(profiles))]
+            plt.plot(run_values, values, 'b', linestyle=linestyles[j], label=f'F {var[j]}')
     plt.xlabel(x_label)
     plt.ylabel(yLabToPlot[i])
     plt.legend()
@@ -364,7 +365,7 @@ if NS == 1:
 # Plot MF-only values against RUN_VAR
 varsToPlot = ['qb', 'qs_dint', 'qsus_tot_dint', 'qtot']
 titleToPlot = ['Bed load transport', 'Susp.l.trsp. excl wave asym.', 'Total susp.l.trsp. incl wave asym.', 'Total transport']
-yLabToPlot = ['q_b [kg/m/s]', 'q_s [kg/m/s]', 'q_stot [kg/m/s]', 'q_tot [kg/m/s]']
+yLabToPlot = ['$q_b$ [kg/m/s]', '$q_s$ [kg/m/s]', '$q_stot$ [kg/m/s]', '$q_tot$ [kg/m/s]']
 
 if NS >1:
     for i, var in enumerate(varsToPlot):

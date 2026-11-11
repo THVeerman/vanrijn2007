@@ -14,6 +14,10 @@ Copyright:
 import numpy as np
 from scipy.interpolate import interp1d
 
+# Forward-compat: numpy >=2.0 renamed np.trapz to np.trapezoid
+if not hasattr(np, 'trapz') and hasattr(np, 'trapezoid'):
+    np.trapz = np.trapezoid
+
 # Importing the custom functions
 from main.utilities import convert_scalars_to_arrays, filter_opt
 from main.wave_orbital_motion import wave_orbital_motion, check_wave_realism
@@ -195,7 +199,12 @@ def TR2004(**kwargs):
         D10 = OPT['D10']           # 10th percentile grain size
         D50 = OPT['D50']           # Median grain size
         D90 = OPT['D90']           # 90th percentile grain size
-        dsi = np.atleast_1d(D50) # set dsi equal to bulk D50 for single fraction
+        # Guard against mixed mode input
+        if OPT['DSI'] is not None:
+            raise ValueError("dsi must not be provided when ns==1; the single fraction equals d50.")
+        # The single fraction IS the bulk sediment: cast D50 to shape (1, ntimes) so dsi
+        # tracks D50 over time instead of truncating to a single value.
+        dsi = np.broadcast_to(np.atleast_1d(D50), (ntimes,)).reshape(1, ntimes).copy()
         pfracs = np.atleast_1d([1])
         egfi = np.atleast_1d([1])       # fraction erodibility index
 
@@ -203,8 +212,16 @@ def TR2004(**kwargs):
     elif nfracs > 1:
         print(f'{nfracs} sediment fractions')
         pfracs = np.atleast_1d(OPT['pfracs'])
-        dsi = np.atleast_1d(OPT['DSI'])
-        D10, D50, D90, egfi = calc_sedfracs(dsi, pfracs, pclay, nfracs, d10=OPT['D10'], d50=OPT['D50'], d90=OPT['D90'])
+        dsi_const = np.atleast_1d(OPT['DSI'])
+        # Guard: DSI must be time-invariant (shape (nfracs,)); time-varying MF support is deferred
+        if dsi_const.ndim > 1:
+            raise ValueError(
+                "Time-varying DSI (per-fraction grain diameters) is not yet supported when nfracs > 1; "
+                "DSI must be a 1D array with one time-invariant value per fraction."
+            )
+        D10, D50, D90, egfi = calc_sedfracs(dsi_const, pfracs, pclay, nfracs, d10=OPT['D10'], d50=OPT['D50'], d90=OPT['D90'])
+        # Broadcast to (nfracs, ntimes): dsi[ised] is then always a (ntimes,) array, same as ns==1
+        dsi = np.broadcast_to(dsi_const[:, None], (nfracs, ntimes)).copy()
 
     # Constants   
     g = OPT['g']        # Gravity constant
@@ -415,7 +432,7 @@ def TR2004(**kwargs):
     #------------------------------------------------------------------------#
     # Fall velocities (vectorized over time)
     wsi, wsb, Dstari, Dstar, wss, Dsus = calc_ws(
-        dsi = dsi,
+        dsi = dsi_const if nfracs > 1 else None,  # not accepted by calc_ws when ns==1; the fraction equals d50
         d50 = D50,
         del_rho = del_rho,
         g = g,
@@ -476,13 +493,7 @@ def TR2004(**kwargs):
         RW = RWr 
     
     RC[RC < 0.001] = 0.001
-    
-    # Current-related friction factors
-    CC = 18 * np.log10(12 * d / RC)             # Chézy coefficient
-    # CC1 = 18 * np.log10(12 * d / D90)         # Grain related Chezy (not used), as seen in VR1993 but based on ks=1*D90 instead of ks=3*D90 (as stated in VR2007 Part II)
-    FC = 0.24 * np.log10(12 * d / RC)**(-2.0)   # friction factor (VR1993)
-    FC1 = 0.24 * np.log10(12 * d / D90)**(-2.0) # Grain related friction factor. Again, based on 1*D90 instead of 3*D90
-        
+           
     # Apparent roughness    
     RA = np.exp(gamma * uratio) * RC        # Apparent roughness (RA)
     RA[RA > 10*RC] = 10*RC[RA > 10*RC]      # VR2007 Part I: the ratio RA/RC has a max value of 10
@@ -498,17 +509,21 @@ def TR2004(**kwargs):
     else:
         aR = np.maximum(aa1, aa2)
         aR[aR <= 0.01] = 0.01
-        aR[aR <= RC / 30] = RC[aR <= RC / 30] / 30 + np.maximum(aa1[aR <= RC / 30], aa2[aR <= RC / 30])
+        # If the reference height is smaller than RC/30 -> set aR to RC/30 + aR
+        aRmask = aR <= RC / 30
+        aR[aRmask] = RC[aRmask] / 30 + np.maximum(aa1[aRmask], aa2[aRmask]) # Somewhat strange that aR is added back, instead of just a lower limit of RC/30
     
     # %%
     # MIXING LAYER THICKNESS
     #------------------------------------------------------------------------# 
     """
-    Note on wave boundary and mixing layer thickness:
-        If there are no waves, there is no wave boundary layer, but still a wave mixing layer thickness DELm, because
-        DELm is a critical input in many parts of the model, so it must have a nonzero value, even if there are no waves.
+    Note on wave boundary and mixing layer thicknesses:
+        DELw is the wave boundary layer, in which orbital motion is reduced to an oscillation
+        DELm is the wave mixing layer or effective fluid mixing layer. Even if there are no waves,
+        If there are no waves, DELw is zero, but there is still fluid mixing so some DELm value.
         
-        TR2004 uses two similar variables, DELm (wave mixing layer) and DS (sediment mixing layer).
+        Later, DS is also computed, which is the sediment mixing layer. This is equal to DELm unless
+        there is wave breaking, in which case DS > DELm        
     """
 
     DELm = np.zeros_like(RMob) # wave mixing layer thickness
@@ -524,6 +539,16 @@ def TR2004(**kwargs):
     DELm[DELm <= RA / 29.9] = RA[DELm <= RA / 29.9] / 29.9
     DELm[DELm >= 0.2] = 0.2
     DELm[DELm <= 0.05] = 0.05
+    
+    # Breaking index gamma with a min value of 1, larger than 1 where breaking occurs
+    gambr = np.ones_like(data['Hs'])
+    ibr = data['Hs'] / d > 0.4 
+    gambr[ibr] = 1 + ((data['Hs'][ibr] / d[ibr]) - 0.4) ** 0.5  
+    
+    # Sediment mixing layer thickness  
+    DS = 2 * gambr * DELw  # (δ_s) effective near-bed sediment mixing layer (VR2007 Part II Eq.3b)
+    DS[DS < 0.05] = 0.05
+    DS[DS >= 0.2] = 0.2
     
     # %%
     # VELOCITY PROFILE    
@@ -613,8 +638,14 @@ def TR2004(**kwargs):
     # FRICTION
     #-------------------------------------------------------------------------#
     
+    # Current-related friction factors
+    CC = 18 * np.log10(12 * d / RC)             # Chézy coefficient
+    # CC1 = 18 * np.log10(12 * d / D90)         # Grain related Chezy (not used), as seen in VR1993 but based on ks=1*D90 instead of ks=3*D90 (as stated in VR2007 Part II)
+    FC = 0.24 * np.log10(12 * d / RC)**(-2.0)   # friction factor (VR1993)
+    FC1 = 0.24 * np.log10(12 * d / D90)**(-2.0) # Grain related friction factor. Again, based on 1*D90 instead of 3*D90
+    
     # Friction velocity due to currents
-    UST = np.sqrt(g) * np.abs(vrr) / CC # CC is Chézy, computed earlier
+    UST = np.sqrt(g) * np.abs(vrr) / CC
 
     # Wave friction factor (Van Rijn 1993)
     fw = np.exp(-6 + 5.2 * (abw / RW) ** -0.19)               
@@ -633,8 +664,8 @@ def TR2004(**kwargs):
     This occurs as an overwrite, not in the initial computation. 
     """
     
-    # Friction factor due to combined waves and currents
-    profact = ((-1 + np.log(30 * d / RC)) / np.log(30 * aR / RC)) ** 2 # DELw/DELm instead of aR? TODO
+    # Friction factor due to combined waves and currents fcw1 - used for bedload only
+    profact = ((-1 + np.log(30 * d / RC)) / np.log(30 * aR / RC)) ** 2 
     acw = np.abs(vrr) / (np.abs(ubw) + np.abs(vrr))
     fcw1 = np.zeros((nfracs, ntimes)) * np.nan
 
@@ -642,8 +673,8 @@ def TR2004(**kwargs):
     if nfracs == 1:
         ks = np.atleast_1d(D90)[None, :]   # (1, T) or (1,1) broadcasts over time
     else:
-        ks = dsi[:, None]                  # (NS, 1)
-    # ks here is the ks,grain, synonymous with 
+        ks = dsi                           # already (NS, T)
+    # ks here is the ks,grain
 
     # Current-related part (fc11) and wave-related part (fw1i)
     fc1i = 0.24 * np.log10(12 * d[None, :] / ks) ** (-2)   # (NS, T)
@@ -656,27 +687,7 @@ def TR2004(**kwargs):
     fcw1 = acw[None, :] * fc11 + (1 - acw[None, :]) * fw1i
      
     # Note: The Fortran code includes two more fcw methods but they are commented out.
-    
-    # Breaking index gamma with a min value of 1, larger than 1 where breaking occurs
-    gambr = np.ones_like(data['Hs'])
-    ibr = data['Hs'] / d > 0.4 
-    gambr[ibr] = 1 + ((data['Hs'][ibr] / d[ibr]) - 0.4) ** 0.5  
-    
-    # Sediment mixing layer thickness  
-    DS = 2 * gambr * DELw  # (δ_s) effective near-bed sediment mixing layer (VR2007 Part II Eq.3b)
-    DS[DS < 0.05] = 0.05
-    DS[DS >= 0.2] = 0.2
-    
-    """
-    According to VR1993 30*DELm is used here instead of 90*DELw. The 2007 papers do not give this alternative formula.
-    """
-    
-    # Wave-current interaction factor (Van Rijn 1993, Appendix A, Step 9)
-    term1 = (np.log(30 * DELm / RA) / np.log(30 * DELm / RC)) ** 2
-    term2 = ((-1 + np.log(30 * d / RC)) / (-1 + np.log(30 * d / RA))) ** 2
-    alfacw = term1 * term2
-    alfacw = np.clip(alfacw, 0., 1.)
-    
+       
     
     # %%
     # BOTTOM STRESS
@@ -690,6 +701,12 @@ def TR2004(**kwargs):
     mu_wi = 0.7 / Dstari    # Wave related but for each fraction
     mu_wi = np.where(Dstari >= 5, 0.14, mu_wi)
     mu_wi = np.where(Dstari <= 2, 0.35, mu_wi)
+    
+    # Wave-current interaction factor (Van Rijn 1993, Appendix A, Step 9)
+    term1 = (np.log(30 * DELm / RA) / np.log(30 * DELm / RC)) ** 2
+    term2 = ((-1 + np.log(30 * d / RC)) / (-1 + np.log(30 * d / RA))) ** 2
+    alfacw = term1 * term2
+    alfacw = np.clip(alfacw, 0., 1.)
     
     # Packing and cohesion factors for critical shear stress - VR2007 Part I
     cmaxs = 0.65 # maximum bed (/gelling) concentration of pure sand
@@ -847,12 +864,10 @@ def TR2004(**kwargs):
         However, this is not the actual near-bottom sediment concentration, either
         total or of the fraction, as the proportionality factor psi (pfracs) is not
         applied first. Only when saving the profile is it applied. This implies the
-        damping (fi) ad hindered settling (fhs) parameters are computed per fraction
+        damping (fi) and hindered settling (fhs) parameters are computed per fraction
         based solely on that fraction's properties, assuming no other fractions are present.
         I have followed Van Rijn's method here. A sensible adjustment may be to make
         concentration feedback effects be related to the bulk concentration.
-        
-        TO DO: discuss with others
         """
         
         # Initialize concentration profile
@@ -886,9 +901,9 @@ def TR2004(**kwargs):
                 Fhulp = 4.0 + np.log10(2 * c1 / cmax)
                 Fhulp = np.maximum(Fhulp, 1)
                 
-                ffloc0 = np.zeros_like(Fhulp)     
-                if dsi[ised] < dsand:
-                   ffloc0 = Fhulp**Efloc
+                ffloc0 = np.zeros_like(Fhulp)
+                # Vectorized form of "if dsi[ised] < dsand" (dsi[ised] may be an array)
+                ffloc0 = np.where(dsi[ised] < dsand, Fhulp**Efloc, ffloc0)
                 ffloc0 = np.clip(ffloc0, 1, 10) # Bounds [1 <= ffloc0 <= 10]
                 
                 # Effect of salinity on flocculation
@@ -924,7 +939,6 @@ def TR2004(**kwargs):
                 4-substep left-endpoint Riemann sum per grid interval. Because ES increases with
                 z, left-endpoint sums overestimate the integral of 1/ES, causing slightly more
                 decay (lower concentrations) than the midpoint Simpson's rule. 
-                This is the reason for the small residual difference in validation plots, it is not a bug.
                 """
 
                 #-------------------------------------------------------------#
@@ -1091,6 +1105,9 @@ def TR2004(**kwargs):
     # fsl2 = (1-angleB/angleP)**0.75*(1-angleG/angleP)**0.37 # shape (ntimes, nstepsintrawave)
     # # fsl2 = np.sin(np.arcatan(tanif) + np.arctan(BSLS))/ np.sin(np.arcatan(tanif)) # Alternative unused line in fortra      
     
+    # D50 cast to a (ntimes, 1) column to broadcast against (ntimes, nstepsintrawave) arrays below
+    D50_col = np.atleast_1d(D50)[:, None]
+
     # Loop over sediment fractions (but vectorized over time)
     for ised in range(nfracs):
     
@@ -1103,21 +1120,24 @@ def TR2004(**kwargs):
         RRR2[RRR2 <= 0.8] = 0.8
         RRR2[RRR2 >= 1.0] = 1.0
         
-        # Correction factor for hiding/exposure - Van Rijn 2007 Part III
+        # This fraction's diameter, cast to a column for broadcasting against intra-wave arrays
+        dsi_col = dsi[ised][:, None]
+
+        # Correction factor for hiding/exposure - Van Rijn 2007 Part III - only active in MF-mode
         # Larger grains are more exposed and experience more drag, smaller grains are hidden and experience less drag
-        Rlamda = (dsi[ised]/D50)**0.25 
+        Rlamda = (dsi_col/D50_col)**0.25 
         
         taucr2 = taucr1[:, None] #* fsl2
-        TT = Rlamda * ((tau1t - RRR2 * taucr2 * (dsi[ised] / D50) * egfi[ised]) / (taucr[:, None] * (dsi[ised] / D50)))
+        TT = Rlamda * ((tau1t - RRR2 * taucr2 * (dsi_col / D50_col) * egfi[ised]) / (taucr[:, None] * (dsi_col / D50_col)))
         TT = np.maximum(0.0001, TT)
         uster1t = np.sqrt(tau1t / rhow[:, None])      
         
         # Intra-wave bedload transport sbt
-        fsilti = np.maximum(dsand / dsi[ised], 1)  
+        fsilti = np.maximum(dsand / dsi_col, 1)  
         if OPT['correctpmud'] == False:
-            sbt = fBED * 0.5 * fsilti * (1. - pclay) * dsi[ised] * rhos * uster1t * TT ** 1.0 / (Dstari[ised, :, None] ** 0.3) #* fsl1 -> bedslope factor, unused
+            sbt = fBED * 0.5 * fsilti * (1. - pclay) * dsi_col * rhos * uster1t * TT ** 1.0 / (Dstari[ised, :, None] ** 0.3) #* fsl1 -> bedslope factor, unused
         elif OPT['correctpmud'] == True:
-            sbt = fBED * 0.5 * fsilti * (1. - pmud) * dsi[ised] * rhos * uster1t * TT ** 1.0 / (Dstari[ised, :, None] ** 0.3) # corrected for sand availability
+            sbt = fBED * 0.5 * fsilti * (1. - pmud) * dsi_col * rhos * uster1t * TT ** 1.0 / (Dstari[ised, :, None] ** 0.3) # corrected for sand availability
         
         # Per-fraction vector components
         qb_tsandx = uxt / utvec * sbt * pfracs[ised]
@@ -1237,23 +1257,27 @@ def TR2004(**kwargs):
     data['qs_asymx'] = np.full((nfracs, len(ubwfor)), np.nan) 
     data['qs_asymy'] = np.full((nfracs, len(ubwfor)), np.nan)
   
-    # Faktor related to ripples inducing delay in suspension of sediment, causing net offshore transport
-    Faktor = np.zeros_like(data['Hs'])
+    # Factor related to ripples inducing delay in suspension of sediment, causing net offshore transport
     Phasef = -np.tanh(100 * (RWr / (wsb * tp1) - 0.1))   
-    cond = np.where(abs(ubwfor**3 + ubwback**3) > 0.0001)
-    Faktor[cond] = 0.1 * Phasef[cond] * ((ubwfor[cond]**4 - ubwback[cond]**4) / (ubwfor[cond]**3 + ubwback[cond]**3) + ub[cond])
-   
+
     """   
     Physical meaning Phasef: can sediment settle between wave ripples during a wave cycle or not
     If waves are symmetrical but there is a Phasef, there can be transport opposite to the direction of wave propagation.
     """
+    
+    # Faktor expresses how asymmetric the peak onshore and offshore velocities are
+    Faktor = np.zeros_like(data['Hs'])
+    cond = np.where(abs(ubwfor**3 + ubwback**3) > 0.0001)
+    Faktor[cond] = 0.1 * Phasef[cond] * ((ubwfor[cond]**4 - ubwback[cond]**4) / (ubwfor[cond]**3 + ubwback[cond]**3) + ub[cond])
    
+  
     if OPT['keepextensivedata'] == True:
         data['Faktor'] = Faktor    
    
     # Asymmetry-related transport (vectorized over time)
     for ised in range(nfracs):
         below_mixing = zvel <= (3 * DS[:, None])  # shape (nfracs, ntimes, nrofsigmalevels)
+        # Depth-integrated concentration profile below 3 times the mixing height
         qs_asym = np.array([
             np.trapz(c_profile[ised, it, below_mixing[it, :]] * pfracs[ised] * rhos, zvel[it, below_mixing[it,:]]) if np.any(below_mixing[it, :]) else 0
             for it in range(len(ubwfor))

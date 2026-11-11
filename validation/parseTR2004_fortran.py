@@ -468,7 +468,7 @@ def map_for_to_py(for_sv, for_prof):
 		'UBW': 'Ubw',
 		'UBWF': 'Ubwfor',
 		'UBWB': 'Ubwback',
-          'UBWr': 'UBWr',
+        'UBWr': 'UBWr',
 		'ABW': 'Abw',
 		'DELW': 'DELw',
 		'DELM': 'DELm',
