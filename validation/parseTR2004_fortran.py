@@ -492,6 +492,7 @@ def map_for_to_py(for_sv, for_prof):
 		'RC': 'RC',
 		'RW': 'RW',
 		'RA': 'RA',
+        'WS': 'wsi',
 		'WSB': 'wsbed',
 		'RMOB': 'RMob',
         

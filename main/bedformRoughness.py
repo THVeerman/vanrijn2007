@@ -12,8 +12,8 @@ def bedformRoughness(RMob, fcoarse, fch2, D50, D90, d, Hs, rType, dsilt=np.array
     """
     Input:
         RMob : mobility parameter
-        fcoarse : 
-        fch2
+        fcoarse : relative grain size factor to gravel -> (0.25 * dgravel / D50)**1.5
+        fch2 : relative grain size to sand -> D50 / (1.5 * dsand)
         D50 : median grain size (m) - scalar or array over time
         D90 : 90th percentile grain size (m) - scalar or array over time
         d : water depth
@@ -49,6 +49,10 @@ def bedformRoughness(RMob, fcoarse, fch2, D50, D90, d, Hs, rType, dsilt=np.array
     RCr = np.where(RCr <= D90, D90, RCr)
     RCr = np.minimum(RCr, 0.1)
 
+    # Wave-related roughness due to ripples
+    RWr = np.where(D50 <= dsilt, 20 * dsilt, ripple_formula)
+    RWr = np.minimum(RWr, 0.1)
+
     # Current-related roughness due to megaripples
     i_50 = RMob <= 50
     i_50_550 = (RMob > 50) & (RMob <= 550)
@@ -73,8 +77,8 @@ def bedformRoughness(RMob, fcoarse, fch2, D50, D90, d, Hs, rType, dsilt=np.array
 
     if rType == 'River':
         i_100 = (RMob <= 100) & (Hs <= 0.01)
-        i_100_600 = (RMob > 100) & (RMob <= 600) & (d <= 0.01)
-        i_600 = (RMob > 600) & (d <= 0.01)
+        i_100_600 = (RMob > 100) & (RMob <= 600) & (Hs <= 0.01)
+        i_600 = (RMob > 600) & (Hs <= 0.01)
 
         RCd = np.select(
             [i_100, i_100_600, i_600],
@@ -82,16 +86,14 @@ def bedformRoughness(RMob, fcoarse, fch2, D50, D90, d, Hs, rType, dsilt=np.array
             default=0.0,
         )
 
+        # Lower limit based on grain size
         RCd = np.where(D50 < 1.5 * dsand, 200 * (D50 / (1.5 * dsand)) * D50, RCd)
 
         # No dunes if sediment is very fine
         RCd = np.where(D50 <= dsilt, 0.0, RCd)
 
+        # Max roughness is 1 m
         RCd = np.minimum(RCd, 1.0)
-
-    # Wave-related roughness due to ripples
-    RWr = np.where(D50 <= dsilt, 20 * dsilt, ripple_formula)
-    RWr = np.minimum(RWr, 0.1)
 
     return RCr, RCmr, RCd, RWr
 

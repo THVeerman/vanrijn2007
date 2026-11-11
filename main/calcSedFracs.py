@@ -54,11 +54,11 @@ def calc_sedfracs(dsi, psi, pclay, ns, d10=None, d50=None, d90=None):
     
     dclay = 0.000008  # 8 micron threshold (m)  -> Van Rijn sets dclay higher than some others  
 
-    # Special case: single fraction requires externally provided bulk D-values
+    # Single fraction requires externally provided bulk D-values
     if ns == 1:
         if d10 is None or d50 is None or d90 is None:
             raise ValueError("For ns==1, bulk d10, d50, and d90 must be provided.")
-        # EGFI is 1.0 for the single representative fraction
+        # EGFI is set to 1, only counts in MF-mode
         return d10, d50, d90, [1.0]
 
     # Validate all-or-none for ns > 1
