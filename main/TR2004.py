@@ -59,7 +59,6 @@ def TR2004(**kwargs):
         'Undertow': None, # magnitude of the time-averaged velocity under waves (m/s)
         'phi': None,     # angle between the main current direction and wave direction (degrees)
         'zvel': None,    # z of velocity profile per time step (m) - can remain None if input velocity profile is equidistantly spaced in the vertical
-        # 'zbedt': None,   # bed level per time step (not implemented)
         'd': None,       # depth per time step
         'salt': None,    # salinity per time step
         'salmax': 1.0,   # max salinity for flocculation
@@ -83,11 +82,6 @@ def TR2004(**kwargs):
         'fSUS': 1,     # calibration coefficient for suspended load, applied to reference concentration -> TO DO: apply to CA or to Qsus? wat doet D3d? Aparte calfac voor CA?
         'fBED': 1,     # calibration coefficient for bedload, applied to bedload transport
         'fSUSw': 1,    # calibration coefficient for wave-related suspended load, applied to wave-related susp. transport (also affected by fSUS!)
-        # 'calcritsand': 1,  # calibration coefficient for critical sand transport
-        # 'calsand': 1,      # calibration coefficient for sand transport
-        # 'caleffmud': 1,    # effective mud calibration coefficient
-        # 'calrefconc': 1,   # reference concentration calibration coefficient
-        # 'calmix': 1,       # mixing calibration coefficient
         'betamax': 1.5,    # maximum beta value for calibration
         'calbeta': 1,      # calibration for beta
         'overrideDsus': False, # Flag to override the calculation of Dsus in calcSedFracs.py to match D-Morphology behavior
@@ -97,7 +91,6 @@ def TR2004(**kwargs):
         'keepwavesignal': False,
         'checkwaverealism': False,   # enable a check and enforcement of realistic wave conditions, setting waves to zero if they should be breaking (see check_wave_realism.py) 
         'compute_undertow': False,   # enable the computation of the effect of breaking waves and undertow on velocity and transport (limited implementation, see undertow.py)
-        # 'dampsuspension': False,        # damp suspension (if in river or estuary)
         'wss_method': 'VanRijn',        # use 'VanRijn', or 'Soulsby' for alternative equations for settling velocity from Soulsby (1997)
         'Shields_Soulsby': False,       # use alternative equations for the Shields curve from Soulsby 1997
         'wave_asymmetry_method': 'IH',  # set method for wave asymmetry: IH (default) Isobe-Horikawa, RUE: Ruessink (2012)
@@ -163,19 +156,27 @@ def TR2004(**kwargs):
     salt = OPT['salt']
     salmax = OPT['salmax'] # salinity threshold for full flocculation
     
-    # Water density
+    # Water density (VR1993)
     if OPT['salt'] is None:
          rhow = 1000
-    elif len(OPT['salt'].shape) == 1 and OPT['salt'].shape[0] == 1: # depth-averaged if salinity is given as 1D array length 1 and create depth-uniform salt(time) and rhow(time)
-        cl = (OPT['salt'] - 0.03) / 1.805  
-        rhow = 1000. + 1.455 * cl - 0.0065 * (OPT['te'] - 4. + 0.4 * cl) ** 2
-        salt = np.full((ntimes, len(OPT['iz'])), OPT['salt'])  # create depth-uniform salinity profile
-    elif len(OPT['salt'].shape)>1: # depth-averaged if salinity is given in shape (time, depth) and create depth-uniform salt(time,z)
-        cl = (np.mean(salt, axis=1) - 0.03) / 1.805  
-        rhow = 1000. + 1.455 * cl - 0.0065 * (OPT['te'] - 4. + 0.4 * cl) ** 2
-        salt = np.repeat(salt[:, np.newaxis, :], len(OPT['iz']), axis=1)  # create depth-uniform salinity profile
-    else: # salinity given as a timeseries
-        cl = (salt - 0.03) / 1.805  # given in Van Rijn 1993
+    else:
+        # Accept a scalar, (ntimes,) or (ntimes, nz); normalise to salt (ntimes, nlev)
+        # and a depth-averaged salinity salt_avg (ntimes,) used for water density
+        salt = np.asarray(salt, dtype=float)
+        if salt.ndim == 0 or salt.size == 1:
+            salt = np.full(ntimes, salt.item())
+        if salt.ndim == 1:
+            if salt.shape[0] != ntimes:
+                raise ValueError(f"salt has length {salt.shape[0]}, expected {ntimes} (ntimes)")
+            salt_avg = salt
+            salt = np.repeat(salt[:, np.newaxis], int(OPT['nrofsigmalevels']), axis=1)
+        elif salt.ndim == 2:
+            if salt.shape[0] != ntimes:
+                raise ValueError(f"salt has shape {salt.shape}, expected first dimension {ntimes} (ntimes)")
+            salt_avg = np.nanmean(salt, axis=1)
+        else:
+            raise ValueError("salt must be a scalar, (ntimes,) or (ntimes, nz) array")
+        cl = (salt_avg - 0.03) / 1.805  # given in Van Rijn 1993
         rhow = 1000. + 1.455 * cl - 0.0065 * (OPT['te'] - 4. + 0.4 * cl) ** 2
     
     data['rhow'] = rhow
@@ -248,11 +249,19 @@ def TR2004(**kwargs):
     #------------------------------------------------------------------------#    
     
     """
-    Note on vertical discretization: 
-        Using profiles as input may be useful in cases where this is availabe as 3D model output or field data from an ADCP.
-        However, the nummerical scheme for concentration does not perform well if the vertical resolution near the bottom is low.
-        The program therefore interpolates an input velocity profile to have higher near-bottom resolution in the velocity profile section.
-        The current method of this interpolation is linear, although alternative methods may be more suitable.
+    Note on giving velocity profiles as input: 
+        If 2D(H) data is available, these can be given as Ur and Vr. This is what is possible in TR2004.FOR.
+        
+        In TR2004.py, it is also possible to give a velocity profile as input. Using profiles as input may be 
+        useful in cases where this is availabe as 3D model output or field data from an ADCP. The resolution 
+        of such data may not be sufficient to resolve the strong gradients in concentration and velocity near 
+        the bed. TR2004 uses log-distributed layers for this reason. 
+        
+        If flow profiles are given, these will be remapped onto the log-layers (see velocityProfileAsInput.py).
+        This includes the option to fit a log-profile through the near-bed layer, which is recommended as 
+        otherwise near-bed velocity will be overestimated. However, the depth-averages velocities are needed 
+        earlier in the calculations. There will be some difference between depth-averaged velocity
+        as calculated from the input profile and from the recomputed profile.
     """
     
     # Determine velocity input type   
@@ -284,18 +293,16 @@ def TR2004(**kwargs):
             # Equidistant sigma layers: layer thickness is uniform, so mean equals midpoint sum
             Ur   = np.nanmean(U1, axis=1)
             Vr   = np.nanmean(V1, axis=1)
-            zvel = d[:, np.newaxis] * iz / nrofsigmalevels
+            zvel = d[:, np.newaxis] * iz / nrofsigmalevels # Create zvel because it's not given
         else:
             Ur = np.full(ntimes, np.nan, dtype=float)
             Vr = np.full(ntimes, np.nan, dtype=float)
-            for it in range(ntimes):
-                # Layer boundaries: bed (0), midpoints between centres, surface (d)
-                z_bounds = np.concatenate([[0],
-                                           (zvel[it, :-1] + zvel[it, 1:]) / 2.0,
-                                           [d[it]]])
-                dz = np.diff(z_bounds)   # thickness of each layer
-                Ur[it] = np.sum(U1[it, :] * dz) / d[it]
-                Vr[it] = np.sum(V1[it, :] * dz) / d[it]
+            z_bounds = np.concatenate([np.zeros((ntimes, 1)),
+                                       (zvel[:, :-1] + zvel[:, 1:]) / 2.0,
+                                       d[:, None]], axis=1)
+            dz = np.diff(z_bounds, axis=1)          # (ntimes, nz)
+            Ur = np.nansum(U1 * dz, axis=1) / d
+            Vr = np.nansum(V1 * dz, axis=1) / d
         data['Ur'] = Ur
         data['Vr'] = Vr
     #---------------------------------------#
@@ -398,7 +405,7 @@ def TR2004(**kwargs):
         Uhulp = UBWr                # Magnitude of wave-related flow velocity
      
     Uwc = np.sqrt(Uhulp**2 + flowmag**2)      # Magnitude of wave+current flow velocity
-    RMob = Uwc ** 2 / (del_rho * g * D50)     # Dimensionless mobility parameter (greek letter Psi in VR2007)     
+    RMob = Uwc ** 2 / (del_rho * g * D50)     # Dimensionless mobility parameter (greek letter Psi in VR2007 - Part I)     
 
     # %%
     # BED SLOPE
@@ -485,7 +492,7 @@ def TR2004(**kwargs):
     if ~np.any(np.isnan(OPT['RC'])):
         RC = OPT['RC']
     else:
-        RC = np.sqrt(RCr**2 + RCmr**2 + RCd**2)
+        RC = np.sqrt(RCr**2 + RCmr**2 + RCd**2) # VR2007 Part I Eq.8
 
     if ~np.any(np.isnan(OPT['RW'])):
         RW = OPT['RW']
@@ -494,9 +501,9 @@ def TR2004(**kwargs):
     
     RC[RC < 0.001] = 0.001
            
-    # Apparent roughness    
+    # Apparent roughness - VR2007 Part I Eq.9   
     RA = np.exp(gamma * uratio) * RC        # Apparent roughness (RA)
-    RA[RA > 10*RC] = 10*RC[RA > 10*RC]      # VR2007 Part I: the ratio RA/RC has a max value of 10
+    RA[RA > 10*RC] = 10*RC[RA > 10*RC]      # The ratio RA/RC has a max value of 10
     RA[RA > 0.5*d] = 0.5*d[RA > 0.5*d]      # Limit apparent roughness to half the water depth
     
     # Reference height
@@ -618,7 +625,7 @@ def TR2004(**kwargs):
 
         Uz   = output['Uz']
         Vz   = output['Vz']
-        zvel = output['z_new']   # overwrite with log-spaced grid for concentration computation
+        zvel = output['z_new']   # overwrite with log-spaced grid
         salt = output['salt_new']
 
         if OPT['keepextensivedata']:
@@ -693,11 +700,14 @@ def TR2004(**kwargs):
     # BOTTOM STRESS
     #-------------------------------------------------------------------------#
     # Efficiency factors for bottom stress
-    mu_c = FC1 / FC         # Current-related
+    mu_c = FC1 / FC         # Current-related - VR2007 Part II Eq.8
     mu_c[mu_c > 1] = 1
-    mu_w = 0.7 / Dstar      # Wave-related -> may be tuned to IH asymmetry
+    mu_w = 0.7 / Dstar      # Wave-related - VR2007 Part II Eq.9
     mu_w[Dstar >= 5] = 0.14
     mu_w[Dstar <= 2] = 0.35 
+    """
+    The calibration of mu_w may be tuned to the wave asymmetry model (IH) used in calibration
+    """
     mu_wi = 0.7 / Dstari    # Wave related but for each fraction
     mu_wi = np.where(Dstari >= 5, 0.14, mu_wi)
     mu_wi = np.where(Dstari <= 2, 0.35, mu_wi)
@@ -708,19 +718,20 @@ def TR2004(**kwargs):
     alfacw = term1 * term2
     alfacw = np.clip(alfacw, 0., 1.)
     
-    # Packing and cohesion factors for critical shear stress - VR2007 Part I
-    cmaxs = 0.65 # maximum bed (/gelling) concentration of pure sand
+    # Packing and cohesion factors for critical shear stress 
+    # maximum bed (/gelling) concentration of pure sand - VR2007 Part I Eq. 1
+    cmaxs = 0.65  
     cmax = (D50 / dsand) * cmaxs # actual bed concentration
     cmax[cmax <= 0.05] = 0.05
     cmax[cmax >= cmaxs] = cmaxs
     
-    fpack = cmax / cmaxs # packing factor for taucr
+    fpack = cmax / cmaxs # packing factor for taucr  - VR2007 Part I Eq. 4a
     fpack[fpack > 1] = 1
     
-    fch1 = (dsand / D50) ** 1.5 # cohesion factor for sediment < dsand
+    fch1 = (dsand / D50) ** 1.5 # cohesion factor for sediment < dsand  - VR2007 Part I Eq. 4a
     fch1[fch1 < 1] = 1
     
-    fclay = np.ones_like(pclay) # cohesion factor for mud
+    fclay = np.ones_like(pclay) # cohesion factor for clay - VR2007 Part I Eq. 4b
     fclay[pclay >= 0] = (1 + pclay) ** 3 
     fclay[fclay >= 2] = 2
     
@@ -752,7 +763,7 @@ def TR2004(**kwargs):
     else:
         # Initialize ThetaCR with the same shape as Dstar
         ThetaCR = np.zeros_like(Dstar)
-        # Shield's curve according to Van Rijn      
+        # Shield's curve according to Van Rijn (not all given in Part I)      
         ThetaCR[iDstar00] = 0.115 / (Dstar[iDstar00]) ** 0.5     # VR2007 Part I Eq.2a / VR1993
         ThetaCR[iDstar01] = 0.14 * Dstar[iDstar01] ** (-0.64)    # VR2007 Part I Eq.2b / VR1993
         ThetaCR[iDstar02] = 0.04 * Dstar[iDstar02] ** (-0.1)     # VR1993
@@ -761,7 +772,7 @@ def TR2004(**kwargs):
     
     # Critical bed shear stress
     FCR = 1  # correction factor for critical bed shear stress
-    taucr = FCR * fpack * fch1 * fclay * (rhos - rhow) * g * D50 * ThetaCR # VR2007 Part I Eq.3a 
+    taucr = FCR * fpack * fch1 * fclay * (rhos - rhow) * g * D50 * ThetaCR # VR2007 Part I Eq. 3-4
     
     taucr1 = taucr # TR2004.FOR uses this separately as a taucr including mud, but sets it equal to taucr anyway
         
@@ -783,10 +794,10 @@ def TR2004(**kwargs):
     taucw_eff = tauc_eff + tauw_eff  
     
     # RRR1 factor increases Tcw near beginning of motion -> more abrupt initiation of transport
-    RRR1 = 0.8 + 0.2 * ((taucw_eff / taucr - 0.8) / 1.2) # Parameter not present in VR1993
+    RRR1 = 0.8 + 0.2 * ((taucw_eff / taucr - 0.8) / 1.2) # RRR1 is not mentioned in VR1993 or VR2007
     RRR1[RRR1 <= 0.8] = 0.8
     RRR1[RRR1 >= 1] = 1    
-    Tcw = (taucw_eff - RRR1 * taucr) / taucr
+    Tcw = (taucw_eff - RRR1 * taucr) / taucr # VR2007 Part II Eq.6
     Tcw = np.maximum(0.0001, Tcw) 
     # Thetacw = taucw_eff / ((rhos - rhow) * g * D50)     # not used
 
@@ -834,7 +845,7 @@ def TR2004(**kwargs):
     #-------------------------------------------------------------#    
     for ised in range(nfracs):    
     
-        # Reference concentration (VR2007 Part II, Eq.5)
+        # Reference concentration - VR2007 Part II Eq.5
         if OPT['correctpmud'] == False:
             CA[ised,:] = fSUS * 0.015 * fsilt[ised] * (1 - pclay) * dsi[ised] / aR * Dstari[ised] ** (-0.3) * Tcwi[ised] ** 1.5  # (m3/m3) 
         elif OPT['correctpmud'] == True:
@@ -851,13 +862,13 @@ def TR2004(**kwargs):
         Fdamp[Fdamp >= 1] = 1
         Fdamp[Fdamp <= 0.1] = 0.1
         
-        # Mixing coefficients (m2/s) - VR2007 Part II
-        EBW[ised, :] = 0.018 * Fdamp * betaw[ised, :] * gambr * DS * UBWr
-        EMAXW[ised, :] = 0.035 * gambr * d * data['Hs'] / data['Tp']
+        # Mixing coefficients (m2/s)
+        EBW[ised, :] = 0.018 * Fdamp * betaw[ised, :] * gambr * DS * UBWr   # VR2007 Part II Eq.4b
+        EMAXW[ised, :] = 0.035 * gambr * d * data['Hs'] / data['Tp']        # VR2007 Part II Eq.4a
         EMAXW[ised, data['Tp'] < 1] = 0
         EMAXW[ised, EMAXW[ised, :] <= EBW[ised, :]] = EBW[ised, EMAXW[ised, :] <= EBW[ised, :]]
         EMAXW[ised, EMAXW[ised, :] >= 0.05] = 0.05
-        EMAXC[ised, :] = 0.25 * Kappa * UST * d * beta[ised, :]
+        EMAXC[ised, :] = 0.25 * Kappa * UST * d * beta[ised, :]             # VR1993 Appendix A - Step 12
         
         """
         For the concentration profile, Van Rijn uses the per-fraction CA to start.
@@ -875,25 +886,26 @@ def TR2004(**kwargs):
         dz = np.diff(zvel, axis=1)            # Compute depth differences along the depth axis
         c0 = 0.65                             # Gelifluction concentration aka maximum bed concentration (assumes porosity=0.35)
     
-        # Compute mixing profiles
-        ESC[ised,:], ESW[ised,:] = mixingCoeffs(DS, d, EBW[ised,:], EMAXW[ised,:], EMAXC[ised,:], zvel)  # Mixing - function in separate file mixingCoeffs.py
+        # Compute mixing profiles - function in separate file mixingCoeffs.py
+        ESC[ised,:], ESW[ised,:] = mixingCoeffs(DS, d, EBW[ised,:], EMAXW[ised,:], EMAXC[ised,:], zvel)
         
-        # Combined mixing coefficient profile
+        # Combined mixing coefficient profile - VR2007 Part II Eq.3a
         ES[ised,:] = np.sqrt(ESW[ised,:]**2 + ESC[ised,:]**2)
         
         # Numerical integration loop over depth
         for i in range(1, nrofsigmalevels):
                 c1 = c_profile[ised,:,i-1]
                 
-                # Compute fi ->  damping effect due to fine sediment
-                # fch2 -> extra damping due to fine silt and clay<32 microns (also used in bedform roughness)
+                # Compute fi damping effect due to fine sediment - VR2007 Part II Eq. 15a-b
+                # fch2 is extra damping due to fine silt and clay, Eq.15b, 
+                # also used in RCmr but with a different physical meaning
                 fi = fch2 * (1 + (c1/c0)**0.8 - 2.0*(c1/cmaxs)**0.4) 
                 fi = np.maximum(fi, 0.01)
                                                
-                # Compute hindered settling effect
+                # Compute hindered settling effect - VR2007 Part II Eq.14b
                 fhs = (1 - 0.65 * c1 / cmax) ** 5
                 fhs = np.maximum(fhs, 0.01)
-                
+                                
                 # Compute flocculation factor ffloc0 (VR2007 Part II Eq. 12)
                 Efloc = np.maximum((dsand / dsi[ised]) - 1, 0)
                 Efloc = np.minimum(Efloc, 3.0)
@@ -907,11 +919,8 @@ def TR2004(**kwargs):
                 ffloc0 = np.clip(ffloc0, 1, 10) # Bounds [1 <= ffloc0 <= 10]
                 
                 # Effect of salinity on flocculation
-                # TO DO: indexing error when salinity is not a scalar input to function
-                sa = salt[:,i] # salinity at z
-                ffloc = np.zeros_like(ffloc0)    
-                ffloc[sa < salmax] = (ffloc0[sa < salmax] - 1) * sa[sa < salmax] / salmax + 1
-                ffloc[sa >= salmax] = ffloc0[sa >= salmax]       
+                sa = salt[:,i] # salinity at z, shape (ntimes,)
+                ffloc = np.where(sa < salmax, (ffloc0 - 1) * sa / salmax + 1, ffloc0)
                 ffloc = np.maximum(ffloc, 1.0)
                 
     
@@ -1113,8 +1122,13 @@ def TR2004(**kwargs):
     
         # Effect of bedslope on critical shear stress -> unused
         # taucr[it] = taucr[it] * fsl2
-                  
-        # bedload transport (fortran code includes more, commented out. Omitted here but described in Van Rijn 2007 Part III)                      
+        
+        """
+        Van Rijn 2007 Part III describes several methods of MF bedload, which are
+        also in TR2004.FOR as comments. Here, only the uncommented method is implemented.
+        """          
+        
+        # Instantaneous bottom stress - VR2007 Part I Eq.10             
         tau1t = 0.5 * rhow[:, None] * fcw1[ised, :, None] * utvec**2            
         RRR2 = 0.8 + 0.2 * ((tau1t / taucr[:, None] - 0.8) / 1.2)
         RRR2[RRR2 <= 0.8] = 0.8
@@ -1132,7 +1146,7 @@ def TR2004(**kwargs):
         TT = np.maximum(0.0001, TT)
         uster1t = np.sqrt(tau1t / rhow[:, None])      
         
-        # Intra-wave bedload transport sbt
+        # Intra-wave bedload transport sbt - VR2007 Part I Eq.10
         fsilti = np.maximum(dsand / dsi_col, 1)  
         if OPT['correctpmud'] == False:
             sbt = fBED * 0.5 * fsilti * (1. - pclay) * dsi_col * rhos * uster1t * TT ** 1.0 / (Dstari[ised, :, None] ** 0.3) #* fsl1 -> bedslope factor, unused
@@ -1258,17 +1272,22 @@ def TR2004(**kwargs):
     data['qs_asymy'] = np.full((nfracs, len(ubwfor)), np.nan)
   
     # Factor related to ripples inducing delay in suspension of sediment, causing net offshore transport
-    Phasef = -np.tanh(100 * (RWr / (wsb * tp1) - 0.1))   
+    gamma_f = 0.1 # phase lag factor
+    Phasef = gamma_f * -np.tanh(100 * (RWr / (wsb * tp1) - 0.1)) # phase lag parameter
 
-    """   
-    Physical meaning Phasef: can sediment settle between wave ripples during a wave cycle or not
-    If waves are symmetrical but there is a Phasef, there can be transport opposite to the direction of wave propagation.
+    """
+    VR2007 Part II Eq.18 sets gamma_f to 0.1, but it is noted that
+    this is modified so transport can be offshore over a rippled bed. This is because
+    ripples can induce a phase lag between velocity and concentration with irregular waves.
+    This is represented by the phase lag parameter Phasef.    
+    The paper calls gamma_f in input switch, (either constant or related to the phase lag parameter),
+    but it appears to always use both.
     """
     
     # Faktor expresses how asymmetric the peak onshore and offshore velocities are
     Faktor = np.zeros_like(data['Hs'])
     cond = np.where(abs(ubwfor**3 + ubwback**3) > 0.0001)
-    Faktor[cond] = 0.1 * Phasef[cond] * ((ubwfor[cond]**4 - ubwback[cond]**4) / (ubwfor[cond]**3 + ubwback[cond]**3) + ub[cond])
+    Faktor[cond] = Phasef[cond] * ((ubwfor[cond]**4 - ubwback[cond]**4) / (ubwfor[cond]**3 + ubwback[cond]**3) + ub[cond])
    
   
     if OPT['keepextensivedata'] == True:
@@ -1277,7 +1296,7 @@ def TR2004(**kwargs):
     # Asymmetry-related transport (vectorized over time)
     for ised in range(nfracs):
         below_mixing = zvel <= (3 * DS[:, None])  # shape (nfracs, ntimes, nrofsigmalevels)
-        # Depth-integrated concentration profile below 3 times the mixing height
+        # Depth-integrated concentration profile below 3 times the mixing height - VR2007 Part II Eq.18
         qs_asym = np.array([
             np.trapz(c_profile[ised, it, below_mixing[it, :]] * pfracs[ised] * rhos, zvel[it, below_mixing[it,:]]) if np.any(below_mixing[it, :]) else 0
             for it in range(len(ubwfor))

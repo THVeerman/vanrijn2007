@@ -110,7 +110,7 @@ def process_velocity_profile(U1, V1, zvel, salt, d, aR, iz, nrofsigmalevels, nti
     for it in range(ntimes):
         # Log-spaced target grid: fine spacing near bed, coarser near surface
         z_new[it, 1:] = aR[it] * (d[it] / aR[it]) ** (iz[:-1] / (len(iz) - 1))
-
+        
         interp_Uz = interp1d(zvel[it, :], U1[it, :], kind='linear', fill_value='extrapolate')
         interp_Vz = interp1d(zvel[it, :], V1[it, :], kind='linear', fill_value='extrapolate')
         U1_new[it, :] = interp_Uz(z_new[it, :])

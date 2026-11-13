@@ -71,15 +71,15 @@ print('Preparing parameters...')
 # Generic run variable configuration
 # Choose which external parameter to sweep: 'PHI','VR','UR','HS','TP'
 # ---------------------------------------------------------------------------
-RUN_VAR = 'VR'  # Change this to sweep another variable from the list
+RUN_VAR = 'HS'  # Change this to sweep another variable from the list
 
 # Default base values (can be tuned, but Fortran may not handle some combinations)
 PHI_base = 90.0            # deg
 VR_base = 0.3               # m/s
 UR_base = 0.0               # m/s (undertow)
-HS_base = 0.001               # m
+HS_base = 0.5               # m
 TP_base = 5.0               # s
-d_base = 10.0                # m water depth
+d_base = 3.0                # m water depth
 
 # Define the sequence of values for the chosen run variable
 if RUN_VAR == 'PHI':
@@ -130,7 +130,7 @@ x_label = run_label_map.get(RUN_VAR, RUN_VAR)
 # Define other input parameters
 # =============================================================================
 
-NS = 1 # set to 1 to run single-fraction
+NS = 5 # set to 1 to run single-fraction
 # Used if NS>1
 DSI = [50e-6, 70e-6, 100e-6, 175e-6, 250e-6] 
 PSI = [0.2, 0.2, 0.2, 0.2, 0.2]
@@ -138,6 +138,9 @@ PSI = [0.2, 0.2, 0.2, 0.2, 0.2]
 D10 = 100e-6
 D50 = 150e-6
 D90 = 250e-6
+# D10 = 30e-6
+# D50 = 40e-6
+# D90 = 60e-6
 if NS == 1:
 	fractions = [D10, D50, D90]
 else:
@@ -234,7 +237,7 @@ for i, run_val in enumerate(run_values):
 			iz=np.arange(1, nrofsigmalevels+1),
 			Shields_Soulsby=False,
 			wss_method='VanRijn',
-            wave_asymmetry_method = 'IH'
+            wave_asymmetry_method = 'IH',
 		)
         
     else: # multi-fraction

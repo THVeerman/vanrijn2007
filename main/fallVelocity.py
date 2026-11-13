@@ -27,9 +27,11 @@ def ws_Soulsby(Dstar, D50, nu):
 
 def calc_Dsus(D10, D50, RMob, dsilt=0.000032):
     """
-    Grain diameter of suspended sediment as detailed in Van Rijn (2007, Part II). Only used if nfracs=1.
-
-    D10, D50, RMob: scalar or time-varying array, broadcast to a common shape.
+    Grain diameter of suspended sediment - VR2007 Part II Eq.10
+    Only used if nfracs=1.
+    
+    Input:
+        D10, D50, RMob: scalar or time-varying array, broadcast to a common shape.
     """
     D10, D50, RMob = np.broadcast_arrays(np.asarray(D10, dtype=float),
                                           np.asarray(D50, dtype=float),
