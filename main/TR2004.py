@@ -12,7 +12,6 @@ Copyright:
 
 # %%
 import numpy as np
-from scipy.interpolate import interp1d
 
 # Forward-compat: numpy >=2.0 renamed np.trapz to np.trapezoid
 if not hasattr(np, 'trapz') and hasattr(np, 'trapezoid'):
@@ -113,6 +112,7 @@ def TR2004(**kwargs):
     # Prepare output structure (data dict)
     data = {}
     
+    # Only save input data (OPT dict) if requested
     if OPT['keepextensiveinput']==True:
         data['OPT'] = OPT
     elif OPT['keepextensiveinput']==False:

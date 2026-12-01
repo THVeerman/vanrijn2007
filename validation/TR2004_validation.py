@@ -74,12 +74,12 @@ print('Preparing parameters...')
 RUN_VAR = 'HS'  # Change this to sweep another variable from the list
 
 # Default base values (can be tuned, but Fortran may not handle some combinations)
-PHI_base = 90.0            # deg
+PHI_base = 0.0            # deg
 VR_base = 0.3               # m/s
 UR_base = 0.0               # m/s (undertow)
 HS_base = 0.5               # m
 TP_base = 5.0               # s
-d_base = 3.0                # m water depth
+d_base = 2.0                # m water depth
 
 # Define the sequence of values for the chosen run variable
 if RUN_VAR == 'PHI':
@@ -146,7 +146,7 @@ if NS == 1:
 else:
 	fractions = list(zip(DSI, PSI))
     
-PCLAY = 0
+PCLAY = 90
 RTYPE = 3
 FCR = 1.0
 TE = 15.0

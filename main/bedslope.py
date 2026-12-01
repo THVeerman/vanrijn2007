@@ -4,6 +4,9 @@ Created on Thu May 15 15:00:04 2025
 
 @author: Thomas Veerman
 
+NOTE: This work is left unfinished. The bed slope effect code in TR2004.FOR is 
+inactive, and not described in the 2007 papers. 
+
 TO DO:
     # Validation check for later: does tanby become positive or negative for downsloping beds?
     # Finish work on utility function to compute local bedslope 

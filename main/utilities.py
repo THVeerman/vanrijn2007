@@ -4,45 +4,6 @@ Some utility functions for the TR2004 model to ensure proper formatting
 
 import numpy as np
 
-# No longer used, delete?
-
-# def ensure_dimensions(variable, ns=None, ntimes=None):
-#     """
-#     Ensures variable has the correct dimensions for the TR2004 model.
-    
-#     Handles three specific cases:
-#     - 1D arrays (1,) -> stretched through time to (ntimes,)
-#     - 1D arrays (ns,) -> stretched through time to (ns, ntimes)  
-#     - 2D arrays (ns,1) -> stretched through time to (ns, ntimes)
-    
-#     Parameters:
-#     - variable: input variable to reshape
-#     - ns: number of sediment fractions (optional)
-#     - Times: time array (optional)
-    
-#     Returns:
-#     - reshaped variable
-#     """
-#     if variable is None:
-#         return None
-    
-#     variable = np.atleast_1d(variable)
-    
-#     # Case 1: (1,) -> (ntimes,) - single value stretched through time
-#     if variable.shape == (1,) and ntimes is not None:
-#         return np.full(ntimes, variable[0])
-    
-#     # Case 2: (ns,) -> (ns, ntimes) - fraction values stretched through time
-#     if variable.shape == (ns,) and ntimes is not None:
-#         return np.broadcast_to(variable[:, np.newaxis], (ns, ntimes))
-    
-#     # Case 3: (ns,1) -> (ns, ntimes) - fraction values stretched through time
-#     if variable.shape == (ns, 1) and ntimes is not None:
-#         return np.broadcast_to(variable, (ns, ntimes))
-    
-#     # If none of the specific cases, return as-is
-#     return variable
-
 def convert_scalars_to_arrays(data_dict:dict):
     """
     Ensures single-value user input is converted to a format accepted by the model.

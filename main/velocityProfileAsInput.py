@@ -29,6 +29,10 @@ When velocity profiles are supplied as input instead of depth-averaged velocitie
 import numpy as np
 from scipy.interpolate import interp1d
 
+# Forward-compat: numpy >=2.0 renamed np.trapz to np.trapezoid
+if not hasattr(np, 'trapz') and hasattr(np, 'trapezoid'):
+    np.trapz = np.trapezoid
+
 
 def validate_velocity(Ur, Vr, U1, V1):
     """
@@ -187,7 +191,7 @@ def process_velocity_profile(U1, V1, zvel, salt, d, aR, iz, nrofsigmalevels, nti
 
 
 # =============================================================================
-# Example / quick verification
+# Example
 # =============================================================================
 if __name__ == '__main__':
     import matplotlib.pyplot as plt

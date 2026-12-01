@@ -1,0 +1,11 @@
+geopandas
+h5py
+matplotlib
+netCDF4
+numpy
+pandas
+pyproj
+scipy
+spyder
+spyder-kernels
+xarray
