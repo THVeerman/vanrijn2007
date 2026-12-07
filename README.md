@@ -1,21 +1,19 @@
-## Author - Thomas Veerman 
-## Project - WadSED  
-## Faculty - Geosciences  
-## Department - Physical Geography  
-## Date (last) - Dec. 1 2026  
+# Contact - Thomas Veerman, Utrecht University, Faculty of Geosciences, Department of Physical Geography 
 
 ------------------------------------------------------------------------------------------------------------ 
 
 ## General
-=======
+
 This repository contains a standalone Python implementation of the TR2004 (Van Rijn, 2007) sediment transport predictor. 
 TR2004 is one of the most commonly used sediment transport models, and is included in modeling software such as Delft3D. 
 The main model contained in this repository is based on the original Fortran code by Leo van Rijn and a MATLAB implementation by Bart Grasmeijer.
 
 Before use, read please this file [and Supplement S1 of Veerman et al. (In submission)]
 
+Last update: December 2 2026
+
 ## Installation
-============
+
 If using Anaconda prompt:
 - Download the vanrijn2007 folder to your local system and navigate to that folder
 - conda create --name TR2004_env python=3.12 pip (or another environment name)
@@ -23,7 +21,6 @@ If using Anaconda prompt:
 - pip install -r requirements.txt
 
 ## Folder Structure
-================
 
 - vanrijn2007
 	-- main
@@ -34,13 +31,13 @@ If using Anaconda prompt:
 		Scripts that compare the Python code to the original TR2004 Fortran code output. Includes and requires a TR2004(.FOR) executable, which was provided by Bart Grasmeijer.
 
 ## Description
-===========
+
 The model predicts transport in a single spatial point over a full timeseries simultaneously using vectorized operations in 1D(V). It does not have to be called in a time-loop, unless memory is limited.
 N.B. this means temporal effects such as settling lag are not included in either the original Fortran model or in this Python version. 
 Applicability to transport of very fine sediment (mud) transport is therefore limited. For such use cases a (at least) 2D model is recommended to resolve advection and diffusion.
 
 ## Differences with TR2004.FOR
-===========================
+
 The model presented here is in many ways similar to the Fortran TR2004 code. Some variables have been renamed, mainly to improve clarity both for myself and potential users.
  
 Features added:
@@ -62,7 +59,7 @@ Frame of reference:
 	So whereas in TR2004.FOR the variable Vr is current-directed and Ur is wave-directed, here Ur and Vr are the x-,y-components of velocity and a new wave-related mean current is introduced to replace Ur. This applies to all velocity variables (depth-averaged, at edge of boundary layer, etc).
 
 ## Citation of equations
-=====================
+
 An attempt has been made to relate the model equations to their respective literature sources in comment lines.
 
 There are four main sources:
@@ -74,13 +71,13 @@ There are four main sources:
 Some equations are only given in the appendix of the 1993 book, which is not freely available online. Other equations are not present in any of these sources, or are formulated differently without comment in TR2004.FOR. Other (mainly numerical) aspects are only present in the code.
 
 ## Development background
-======================
+
 This software was developed as part of the NWO WadSED project (www.wadsed.nl) in a study of sand transport at the tidal divides in the Dutch Wadden Sea. The Van Rijn 2007 predictor was chosen for its ability to model transport due to combined currents and waves.
 
 TR2004.py was thoroughly checked against the original Fortran program using the validation script. For identical input, both codes give (as near as) identical output. Small differences are attributed to 1) rounding in the Fortran output and 2) motivated differences in numerical schemes (see above).
 
 ## Notes for further use and development
-=====================================
+
 Running the model is generally fast, as most operations are vectorized. As a result, large matrices are created in the model, which can lead to memory issues. 
 For longer timespans, it may be needed to run in time chunks. An example is given in [/vanrijn2007/run/...].
 
@@ -92,12 +89,12 @@ Undertow should also be extended to include roller dissipation in a crossshore m
 A 2D model would also be feasible, but at this level of numerical complexity and computation time, it is recommended instead to use Delft3D or similar modeling software.
 
 Bedslope formulations are included as-is in the Fortran code, meaning that they are present but not active. 
-An attempt has been made to translate this to a Cartesian FOR. The effect of activating these equations is not certain, and they are not validated.
+An attempt has been made to translate this to a Cartesian reference frame. The effect of activating these equations is not certain, and they are not validated.
 
 Depending on the purpose and available data, a user may wish to add (more) calibration parameters to the model. 
 
 ## Generative AI statement
-========================
+
 The author (Thomas Veerman) declares that AI tools (GPT5 and Claude Sonnet/Opus) were used in this project to:
 	- Translate Fortran and MATLAB code to Python
 	- Assist in writing new code
@@ -106,9 +103,9 @@ The author (Thomas Veerman) declares that AI tools (GPT5 and Claude Sonnet/Opus)
 All AI-generated code was manually reviewed.
 
 ## License
-=======
+
 See document LICENCE
 
 ## Acknowledgements
-================
+
 
